@@ -82,6 +82,9 @@ function App() {
   const [findingFilter, setFindingFilter] = useState("all");
   const [expandedFinding, setExpandedFinding] = useState(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [regressionData, setRegressionData] = useState(null);
+  const [regressionLoading, setRegressionLoading] = useState(false);
+  const [expandedRegression, setExpandedRegression] = useState(null);
 
   const request = useCallback(async (path, options = {}) => {
     const response = await fetch(`${API}${path}`, {
@@ -212,6 +215,8 @@ function App() {
     setProjectId(String(id));
     setProjectInput(String(id));
     setSelectedOrganization(String(organizationId));
+    setRegressionData(null);
+    setExpandedRegression(null);
     setError("");
     setMessage("Project selected.");
   }
@@ -245,6 +250,8 @@ function App() {
     setPolicies([]);
     setContracts([]);
     setRuns([]);
+    setRegressionData(null);
+    setExpandedRegression(null);
   }
 
   function selectProject(e) {
@@ -344,18 +351,40 @@ function App() {
   }
 
   async function loadRegression() {
-    setBusy(true);
+    if (!projectId) return;
+    setRegressionLoading(true);
     setError("");
     setMessage("");
     try {
       const data = await request(`/projects/${projectId}/contracts/regression`);
-      setMessage(`Regression analysis: ${data.regression_summary?.findings ?? 0} findings. Review required: ${data.regression_summary?.requires_review ?? 0}.`);
-      setPage("contracts");
+      setRegressionData(data);
+      setExpandedRegression(null);
+      setPage("regression");
+      setMessage(`Regression report generated: ${data.regression_summary?.findings ?? 0} findings require review.`);
     } catch (e) {
       setError(e.message);
     } finally {
-      setBusy(false);
+      setRegressionLoading(false);
     }
+  }
+
+  function downloadRegression() {
+    if (!regressionData) return;
+    const report = {
+      report: "APIShield Contract Regression Report",
+      generated_at: new Date().toISOString(),
+      project_id: Number(projectId),
+      ...regressionData,
+    };
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `apishield-project-${projectId}-regression-report.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   }
 
   async function loadSecurityAnalysis(version = null) {
@@ -455,6 +484,7 @@ function App() {
     ["policies", "Security policies", ShieldCheck],
     ["verification", "Verification", Activity],
     ["analysis", "Security analysis", FileSearch],
+    ["regression", "Regression report", Activity],
   ];
 
   function statusIcon(status) {
@@ -587,7 +617,7 @@ function App() {
                 <section className="panel"><div className="panel-head"><div><h2>Import OpenAPI contract</h2><p>Upload the API specification as JSON or YAML text.</p></div><FileCode2 className="panel-title-icon"/></div>
                   <form onSubmit={importContract}><textarea className="code-input" value={contract} onChange={e => setContract(e.target.value)} placeholder={'openapi: 3.1.0\ninfo:\n  title: Example API\n  version: 1.0.0\npaths:\n  /users:\n    get:\n      security:\n        - BearerAuth: []\n      responses:\n        "200":\n          description: OK'} required/><div className="form-footer"><span className="hint">Maximum size: 1 MB · OpenAPI 3.0 / 3.1</span><button className="primary" disabled={busy || !contract.trim()}><Upload size={16}/> Import contract</button></div></form>
                 </section>
-                <section className="panel"><div className="panel-head"><div><h2>Contract history</h2><p>Previously imported API versions</p></div><button className="secondary" onClick={loadRegression} disabled={busy}>Analyze regression <Activity size={15}/></button></div>
+                <section className="panel"><div className="panel-head"><div><h2>Contract history</h2><p>Previously imported API versions</p></div><button className="secondary" onClick={loadRegression} disabled={busy || regressionLoading}>{regressionLoading ? "Analyzing…" : "Analyze regression"} <Activity size={15}/></button></div>
                   {contracts.length ? <div className="table-wrap"><table><thead><tr><th>VERSION</th><th>API TITLE</th><th>OPENAPI</th><th>ENDPOINTS</th><th>ISSUES</th><th>IMPORTED</th></tr></thead><tbody>{contracts.map(c=><tr key={c.id}><td className="mono">v{c.version}</td><td>{c.title || "Untitled API"}</td><td>{c.openapi_version}</td><td>{c.endpoint_count}</td><td>{c.issue_count}</td><td>{c.created_at ? new Date(c.created_at).toLocaleDateString() : "—"}</td></tr>)}</tbody></table></div> : <Empty icon={FileCode2} title="No contracts imported" text="Import an OpenAPI specification to begin contract analysis."/>}
                 </section>
               </>}
@@ -599,6 +629,158 @@ function App() {
                 <section className="panel"><div className="panel-head"><div><h2>Saved policies</h2><p>{policies.length} policies configured for this project</p></div></div>
                   {policies.length ? <div className="table-wrap"><table><thead><tr><th>POLICY</th><th>TYPE</th><th>STATUS</th><th>CONFIGURATION</th></tr></thead><tbody>{policies.map(p=><tr key={p.id}><td><strong>{p.name}</strong><div className="subtext mono">{p.policy_uid}</div></td><td>{p.policy_type.replaceAll("_"," ")}</td><td><span className={`pill ${p.enabled ? "pass" : "unknown"}`}>{p.enabled ? "ENABLED" : "DISABLED"}</span></td><td><code>{JSON.stringify(p.config)}</code></td></tr>)}</tbody></table></div> : <Empty icon={ShieldCheck} title="No policies configured" text="Create your first security policy above."/>}
                 </section>
+              </>}
+
+              {page === "regression" && <>
+                <section className="panel regression-toolbar">
+                  <div>
+                    <div className="eyebrow">POLICY-AWARE CONTRACT COMPARISON</div>
+                    <h2>Contract regression report</h2>
+                    <p>Review changes between the two latest imported OpenAPI versions and assess their potential policy impact.</p>
+                  </div>
+                  <div className="regression-actions">
+                    <button className="secondary" onClick={loadRegression} disabled={regressionLoading}>
+                      <RefreshCw size={14}/>{regressionLoading ? "Analyzing…" : "Re-analyze"}
+                    </button>
+                    <button className="primary" onClick={downloadRegression} disabled={!regressionData}>
+                      <Download size={15}/> Export JSON
+                    </button>
+                  </div>
+                </section>
+
+                {!regressionData ? (
+                  <section className="panel">
+                    <Empty icon={Activity} title="No regression report loaded" text="Import at least two contract versions, then run regression analysis."/>
+                  </section>
+                ) : (() => {
+                  const comparison = regressionData.comparison || {};
+                  const summary = comparison.summary || {};
+                  const counts = regressionData.regression_summary || {};
+                  const inventory = regressionData.policy_inventory || [];
+                  const findings = regressionData.regression_findings || [];
+                  const verification = regressionData.verification || {};
+                  const severity = value => String(value || "info").toLowerCase();
+                  const changeLabel = value => ({
+                    endpoint_removed: "Endpoint removed",
+                    security_requirement_changed: "Security requirement changed",
+                    parameters_changed: "Parameters changed",
+                    new_endpoint_without_documented_security: "New endpoint without documented security",
+                  }[value] || String(value || "Contract change").replaceAll("_", " "));
+
+                  const changes = [
+                    ...(comparison.added_endpoints || []).map(item => ({...item, type: "added"})),
+                    ...(comparison.removed_endpoints || []).map(item => ({...item, type: "removed"})),
+                  ];
+
+                  return <>
+                    <div className="regression-meta">
+                      <span>Previous: <strong>v{regressionData.previous_version}</strong></span>
+                      <ChevronRight size={14}/>
+                      <span>Current: <strong>v{regressionData.current_version}</strong></span>
+                      <span className="regression-meta-count">{comparison.previous_endpoint_count ?? 0} → {comparison.current_endpoint_count ?? 0} endpoints</span>
+                    </div>
+
+                    <div className="regression-stats">
+                      {[
+                        ["Total findings", counts.findings ?? findings.length],
+                        ["High severity", counts.high ?? 0],
+                        ["Medium severity", counts.medium ?? 0],
+                        ["Review required", counts.requires_review ?? findings.length],
+                      ].map(([label, value]) => (
+                        <section className="panel regression-stat" key={label}>
+                          <div className="stat-label">{label}</div>
+                          <strong>{value}</strong>
+                        </section>
+                      ))}
+                    </div>
+
+                    <section className="panel">
+                      <div className="panel-head"><div><h2>Contract change summary</h2><p>Structural differences between imported versions.</p></div></div>
+                      <div className="regression-change-grid">
+                        {[
+                          ["Added endpoints", summary.added ?? 0],
+                          ["Removed endpoints", summary.removed ?? 0],
+                          ["Security changes", summary.security_changed ?? 0],
+                          ["Parameter changes", summary.parameters_changed ?? 0],
+                        ].map(([label, value]) => (
+                          <div className="regression-change" key={label}><span>{label}</span><strong>{value}</strong></div>
+                        ))}
+                      </div>
+                      {changes.length > 0 && <div className="table-wrap regression-table">
+                        <table>
+                          <thead><tr><th>CHANGE</th><th>METHOD</th><th>ENDPOINT</th></tr></thead>
+                          <tbody>{changes.map((item, i) => (
+                            <tr key={`${item.method}-${item.path}-${i}`}>
+                              <td><span className={`pill ${item.type === "added" ? "pass" : "unknown"}`}>{item.type.toUpperCase()}</span></td>
+                              <td><span className={`method-tag ${String(item.method || "get").toLowerCase()}`}>{item.method}</span></td>
+                              <td className="mono">{item.path}</td>
+                            </tr>
+                          ))}</tbody>
+                        </table>
+                      </div>}
+                      {!changes.length && <p className="regression-empty-note">No endpoint additions or removals were detected.</p>}
+                    </section>
+
+                    <section className="panel">
+                      <div className="panel-head"><div><h2>Regression findings</h2><p>{findings.length} review signals. Select a finding for details.</p></div></div>
+                      {findings.length ? <div className="findings-list">
+                        {findings.map((finding, i) => {
+                          const id = `${finding.method}-${finding.path}-${finding.change}-${i}`;
+                          const open = expandedRegression === id;
+                          const level = severity(finding.severity);
+                          return <article className={`finding-item ${open ? "expanded" : ""}`} key={id}>
+                            <button className="finding-trigger" onClick={() => setExpandedRegression(open ? null : id)}>
+                              <span className={`finding-severity ${level}`}>{level.toUpperCase()}</span>
+                              <span className="finding-main"><strong>{changeLabel(finding.change)}</strong><small className="mono">{finding.method} {finding.path}</small></span>
+                              <span className="finding-type">{finding.requires_review ? "REVIEW REQUIRED" : "INFORMATION"}</span>
+                              <ChevronRight size={17} className={open ? "finding-chevron open" : "finding-chevron"}/>
+                            </button>
+                            {open && <div className="finding-details">
+                              <p>This is a contract-change review signal, not a confirmed vulnerability.</p>
+                              <div className="regression-finding-meta">
+                                <div><label>POLICY VERIFICATION</label><strong className="warning-text">{finding.policy_verification || "UNVERIFIED"}</strong></div>
+                                <div><label>REVIEW STATUS</label><strong>{finding.requires_review ? "Required" : "Not required"}</strong></div>
+                              </div>
+                              <p>Available policy types: {(finding.available_policy_types || []).join(", ").replaceAll("_", " ") || "None"}</p>
+                            </div>}
+                          </article>;
+                        })}
+                      </div> : <Empty icon={CheckCircle2} title="No regression findings" text="No review signals were generated. This does not establish live API security."/>}
+                    </section>
+
+                    <section className="panel">
+                      <div className="panel-head"><div><h2>Saved policy inventory</h2><p>Configuration readiness is not runtime verification.</p></div></div>
+                      <div className="regression-policy-summary">
+                        <div><span>Total</span><strong>{regressionData.policy_summary?.total ?? inventory.length}</strong></div>
+                        <div><span>Enabled</span><strong>{regressionData.policy_summary?.enabled ?? 0}</strong></div>
+                        <div><span>Valid configuration</span><strong>{regressionData.policy_summary?.configuration_valid ?? 0}</strong></div>
+                        <div><span>Runtime verified</span><strong>0</strong></div>
+                      </div>
+                      {inventory.length ? <div className="table-wrap">
+                        <table>
+                          <thead><tr><th>POLICY</th><th>TYPE</th><th>STATE</th><th>CONFIGURATION</th><th>ASSESSMENT</th></tr></thead>
+                          <tbody>{inventory.map((policy, i) => (
+                            <tr key={policy.policy_id || i}>
+                              <td><strong>{policy.name || "Unnamed policy"}</strong></td>
+                              <td>{String(policy.policy_type || "unknown").replaceAll("_", " ")}</td>
+                              <td><span className={`pill ${policy.enabled ? "pass" : "unknown"}`}>{policy.enabled ? "ENABLED" : "DISABLED"}</span></td>
+                              <td><span className={`pill ${policy.configuration_valid ? "pass" : "unknown"}`}>{policy.configuration_valid ? "VALID" : "INVALID"}</span></td>
+                              <td><span className="pill unverified">{policy.status || "UNVERIFIED"}</span><div className="subtext">{policy.reason}</div></td>
+                            </tr>
+                          ))}</tbody>
+                        </table>
+                      </div> : <Empty icon={ShieldCheck} title="No saved policies" text="Create policies to include them in future assessments."/>}
+                    </section>
+
+                    <section className="panel regression-transparency">
+                      <strong>Verification transparency</strong>
+                      <p>Contract comparison performed: {verification.contract_comparison_performed ? "Yes" : "No"}.</p>
+                      <p>Saved policies loaded: {verification.saved_policies_loaded ? "Yes" : "No"}.</p>
+                      <p>Runtime policy evaluation: <strong>No</strong>. Live API testing: <strong>No</strong>.</p>
+                      <p>UNVERIFIED does not mean PASS or FAIL. Findings require human review.</p>
+                    </section>
+                  </>;
+                })()}
               </>}
 
               {page === "analysis" && <>
