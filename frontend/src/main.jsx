@@ -1,0 +1,902 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Shield, LayoutDashboard, FileCode2, ShieldCheck, Activity,
+  Settings, LogOut, Plus, RefreshCw, Upload, ChevronRight, Download, Filter, FileSearch,
+  CheckCircle2, AlertTriangle, XCircle, CircleHelp, Lock,
+  Menu, X, KeyRound, Server, Clock3, Search, ExternalLink
+} from "lucide-react";
+import "./style.css";
+
+const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+
+function verificationFields(policy) {
+  const config = policy.config || {};
+
+  if (policy.policy_type === "role_access") {
+    return [
+      { key: "user_role", label: "User role", placeholder: "admin" },
+    ];
+  }
+
+  if (policy.policy_type === "tenant_isolation") {
+    const field = config.tenant_field || "tenant_id";
+    return [
+      { key: "user_tenant_id", label: "User tenant ID", placeholder: "tenant-001" },
+      { key: field, label: `Resource ${field}`, placeholder: "tenant-001" },
+    ];
+  }
+
+  if (policy.policy_type === "resource_ownership") {
+    const field = config.owner_field || "user_id";
+
+    if (field === "user_id") {
+      return [
+        {
+          key: "user_id",
+          label: "User ID / resource owner",
+          placeholder: "user-001",
+          help: "Both values use the same field. Set owner_field to owner_id in the policy configuration to test ownership mismatches.",
+        },
+      ];
+    }
+
+    return [
+      { key: "user_id", label: "User ID", placeholder: "user-001" },
+      { key: field, label: `Resource ${field}`, placeholder: "user-001" },
+    ];
+  }
+
+  return [];
+}
+
+
+function App() {
+  const [token, setToken] = useState(localStorage.getItem("apishield_token") || "");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState("overview");
+  const [projectId, setProjectId] = useState(localStorage.getItem("apishield_project") || "");
+  const [projectInput, setProjectInput] = useState(projectId);
+  const [organizations, setOrganizations] = useState([]);
+  const [selectedOrganization, setSelectedOrganization] = useState("");
+  const [newProjectName, setNewProjectName] = useState("");
+  const [organizationsLoading, setOrganizationsLoading] = useState(false);
+  const [health, setHealth] = useState("checking");
+  const [policies, setPolicies] = useState([]);
+  const [verificationContexts, setVerificationContexts] = useState({});
+  const [contracts, setContracts] = useState([]);
+  const [runs, setRuns] = useState([]);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [contract, setContract] = useState("");
+  const [policyName, setPolicyName] = useState("");
+  const [policyType, setPolicyType] = useState("tenant_isolation");
+  const [policyConfig, setPolicyConfig] = useState('{"tenant_field":"tenant_id"}');
+  const [busy, setBusy] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [analysisData, setAnalysisData] = useState(null);
+  const [analysisVersion, setAnalysisVersion] = useState("");
+  const [findingFilter, setFindingFilter] = useState("all");
+  const [expandedFinding, setExpandedFinding] = useState(null);
+  const [analysisLoading, setAnalysisLoading] = useState(false);
+
+  const request = useCallback(async (path, options = {}) => {
+    const response = await fetch(`${API}${path}`, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.headers || {}),
+      },
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = data.detail;
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail || `HTTP ${response.status}`));
+    }
+    return data;
+  }, [token]);
+
+  const refresh = useCallback(async () => {
+    if (!token || !projectId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const [p, c, v] = await Promise.all([
+        request(`/projects/${projectId}/policies`),
+        request(`/projects/${projectId}/contracts`),
+        request(`/projects/${projectId}/verifications`),
+      ]);
+      setPolicies(p.policies || []);
+      setContracts(c.versions || []);
+      setRuns(v.runs || []);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }, [token, projectId, request]);
+
+  useEffect(() => {
+    fetch(`${API}/health`)
+      .then(r => r.ok ? r.json() : Promise.reject())
+      .then(() => setHealth("online"))
+      .catch(() => setHealth("offline"));
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const loadOrganizations = useCallback(async () => {
+    if (!token) return;
+    setOrganizationsLoading(true);
+    try {
+      const data = await request("/organizations/me");
+      const items = data.organizations || [];
+      setOrganizations(items);
+
+      const savedOrg = localStorage.getItem("apishield_organization");
+      const selected = items.find(o => String(o.id) === savedOrg) || items[0];
+
+      if (selected) {
+        setSelectedOrganization(String(selected.id));
+
+        const allProjects = items.flatMap(o => o.projects || []);
+        const current = allProjects.find(p => String(p.id) === projectId);
+
+        if (!current && projectId) {
+          localStorage.removeItem("apishield_project");
+          setProjectId("");
+          setProjectInput("");
+        }
+      } else {
+        setSelectedOrganization("");
+        localStorage.removeItem("apishield_project");
+        setProjectId("");
+      }
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setOrganizationsLoading(false);
+    }
+  }, [token, request, projectId]);
+
+  useEffect(() => {
+    loadOrganizations();
+  }, [loadOrganizations]);
+
+  async function createProject(e) {
+    e.preventDefault();
+    const name = newProjectName.trim();
+
+    if (!selectedOrganization || name.length < 2) {
+      setError("Select an organization and enter a project name.");
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const project = await request(
+        `/organizations/${selectedOrganization}/projects`,
+        {
+          method: "POST",
+          body: JSON.stringify({ name }),
+        }
+      );
+
+      localStorage.setItem("apishield_project", String(project.id));
+      localStorage.setItem("apishield_organization", selectedOrganization);
+      setProjectId(String(project.id));
+      setProjectInput(String(project.id));
+      setNewProjectName("");
+      setMessage(`Project "${project.name}" created.`);
+      await loadOrganizations();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function chooseProject(id, organizationId) {
+    if (!id) return;
+    localStorage.setItem("apishield_project", String(id));
+    localStorage.setItem("apishield_organization", String(organizationId));
+    setProjectId(String(id));
+    setProjectInput(String(id));
+    setSelectedOrganization(String(organizationId));
+    setError("");
+    setMessage("Project selected.");
+  }
+
+  async function login(e) {
+    e.preventDefault();
+    setLoading(true);
+    setAuthError("");
+    try {
+      const data = await request("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      localStorage.setItem("apishield_token", data.access_token);
+      setToken(data.access_token);
+    } catch (e) {
+      setAuthError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function logout() {
+    localStorage.removeItem("apishield_token");
+    localStorage.removeItem("apishield_project");
+    localStorage.removeItem("apishield_organization");
+    setToken("");
+    setProjectId("");
+    setOrganizations([]);
+    setSelectedOrganization("");
+    setPolicies([]);
+    setContracts([]);
+    setRuns([]);
+  }
+
+  function selectProject(e) {
+    e.preventDefault();
+    const id = projectInput.trim();
+    if (!/^\d+$/.test(id) || Number(id) < 1) {
+      setError("Enter a valid numeric project ID.");
+      return;
+    }
+    localStorage.setItem("apishield_project", id);
+    setProjectId(id);
+    setError("");
+    setMessage("Project selected.");
+  }
+
+  async function importContract(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = await request(`/projects/${projectId}/contracts`, {
+        method: "POST",
+        body: JSON.stringify({ content: contract }),
+      });
+      setMessage(data.duplicate ? "This contract version already exists." : `Contract version ${data.contract.version} imported.`);
+      setContract("");
+      await refresh();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createPolicy(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const config = JSON.parse(policyConfig);
+      await request(`/projects/${projectId}/policies`, {
+        method: "POST",
+        body: JSON.stringify({
+          name: policyName,
+          policy_type: policyType,
+          enabled: true,
+          config,
+        }),
+      });
+      setPolicyName("");
+      setMessage("Security policy created.");
+      await refresh();
+    } catch (e) {
+      setError(e instanceof SyntaxError ? "Policy configuration must be valid JSON." : e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runVerification() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const contexts = {};
+
+      for (const policy of policies) {
+        const values = verificationContexts[policy.policy_uid] || {};
+        const supplied = Object.fromEntries(
+          Object.entries(values)
+            .filter(([, value]) => typeof value === "string" && value.trim() !== "")
+            .map(([key, value]) => [key, value.trim()])
+        );
+
+        if (Object.keys(supplied).length > 0) {
+          contexts[policy.policy_uid] = supplied;
+        }
+      }
+
+      const data = await request(`/projects/${projectId}/verifications`, {
+        method: "POST",
+        body: JSON.stringify({ contexts }),
+      });
+
+      setMessage(
+        `Verification run #${data.run_id}: ${data.status}. ${data.passed} passed, ${data.failed} failed, ${data.unverified} unverified. Context simulation only.`
+      );
+      await refresh();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadRegression() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = await request(`/projects/${projectId}/contracts/regression`);
+      setMessage(`Regression analysis: ${data.regression_summary?.findings ?? 0} findings. Review required: ${data.regression_summary?.requires_review ?? 0}.`);
+      setPage("contracts");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadSecurityAnalysis(version = null) {
+    if (!projectId || !contracts.length) {
+      setAnalysisData(null);
+      setError("Import an OpenAPI contract before viewing security analysis.");
+      return;
+    }
+
+    const selectedVersion = version || contracts[0].version;
+    setAnalysisLoading(true);
+    setError("");
+
+    try {
+      const data = await request(
+        `/projects/${projectId}/contracts/${selectedVersion}`
+      );
+      setAnalysisData(data);
+      setAnalysisVersion(String(selectedVersion));
+      setExpandedFinding(null);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setAnalysisLoading(false);
+    }
+  }
+
+  function downloadAnalysis() {
+    if (!analysisData?.security_analysis) return;
+
+    const report = {
+      report: "APIShield Security Analysis",
+      generated_at: new Date().toISOString(),
+      project_id: Number(projectId),
+      contract_version: analysisData.version,
+      contract: {
+        title: analysisData.title,
+        openapi_version: analysisData.openapi_version,
+        endpoint_count: analysisData.endpoint_count,
+        content_hash: analysisData.content_hash,
+      },
+      security_analysis: analysisData.security_analysis,
+      limitations: {
+        analysis_type: "Static OpenAPI contract analysis",
+        runtime_verified: false,
+        disclaimer: analysisData.security_analysis.analysis_metadata?.disclaimer
+          || "This analysis does not execute requests against a live API.",
+      },
+    };
+
+    const blob = new Blob(
+      [JSON.stringify(report, null, 2)],
+      { type: "application/json" }
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `apishield-project-${projectId}-v${analysisData.version}-report.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  const ready = Boolean(token && projectId);
+  const stats = [
+    { label: "Security policies", value: policies.length, icon: ShieldCheck, tone: "blue" },
+    { label: "Contract versions", value: contracts.length, icon: FileCode2, tone: "purple" },
+    { label: "Verification runs", value: runs.length, icon: Activity, tone: "green" },
+    { label: "Latest status", value: runs[0]?.status || "—", icon: Clock3, tone: "orange" },
+  ];
+
+  if (!token) return (
+    <div className="auth-shell">
+      <div className="auth-card">
+        <div className="brand-mark"><Shield size={25}/></div>
+        <div className="eyebrow">API SECURITY PLATFORM</div>
+        <h1>Secure your APIs.<br/><span>Prevent regressions.</span></h1>
+        <p className="muted">Sign in to your APIShield workspace.</p>
+        <form onSubmit={login} className="auth-form">
+          <label>Email address</label>
+          <input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com"/>
+          <label>Password</label>
+          <input type="password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Your password"/>
+          {authError && <div className="alert error">{authError}</div>}
+          <button className="primary full" disabled={loading}>{loading ? "Signing in…" : "Sign in"} <ChevronRight size={17}/></button>
+        </form>
+        <div className="auth-foot"><Lock size={13}/> Protected by APIShield authentication</div>
+      </div>
+      <div className="auth-decoration"><div className="orb orb-one"/><div className="orb orb-two"/><div className="grid-pattern"/></div>
+    </div>
+  );
+
+  const nav = [
+    ["overview", "Overview", LayoutDashboard],
+    ["contracts", "API contracts", FileCode2],
+    ["policies", "Security policies", ShieldCheck],
+    ["verification", "Verification", Activity],
+    ["analysis", "Security analysis", FileSearch],
+  ];
+
+  function statusIcon(status) {
+    if (status === "PASS") return <CheckCircle2 className="status-pass"/>;
+    if (status === "FAIL") return <XCircle className="status-fail"/>;
+    return <CircleHelp className="status-unknown"/>;
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
+        <div className="side-brand"><div className="brand-mark small"><Shield size={19}/></div><span>API<span className="brand-light">Shield</span></span><button className="mobile-close" onClick={() => setMobileOpen(false)}><X/></button></div>
+        <div className="workspace-label">WORKSPACE</div>
+        <div className="workspace"><div className="workspace-icon">A</div><div><strong>APIShield</strong><small>Security workspace</small></div></div>
+        <div className="nav-label">PLATFORM</div>
+        <nav>{nav.map(([id, label, Icon]) => <button key={id} className={`nav-item ${page === id ? "active" : ""}`} onClick={() => {
+          setPage(id);
+          setMobileOpen(false);
+          if (id === "analysis") loadSecurityAnalysis();
+        }}><Icon size={18}/>{label}{page === id && <span className="nav-indicator"/>}</button>)}</nav>
+        <div className="sidebar-bottom">
+          <div className="api-status"><span className={`pulse ${health}`}/><span>API {health}</span><span className="api-port">:8000</span></div>
+          <button className="nav-item" onClick={logout}><LogOut size={18}/>Sign out</button>
+          <div className="version">APISHIELD · VERSION 1.0.0</div>
+        </div>
+      </aside>
+
+      <main className="main">
+        <header className="topbar">
+          <button className="mobile-menu" onClick={() => setMobileOpen(true)}><Menu/></button>
+          <div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{nav.find(n => n[0] === page)?.[1]}</strong></div>
+          <div className="top-actions"><span className="secure-tag"><Lock size={13}/> Secure session</span><div className="avatar">{email?.[0]?.toUpperCase() || "U"}</div></div>
+        </header>
+
+        <div className="content">
+          <div className="page-heading">
+            <div><div className="eyebrow">SECURITY CONTROL CENTER</div><h1>{nav.find(n => n[0] === page)?.[1]}</h1><p>Monitor API security posture and prevent security regressions.</p></div>
+            <button className="secondary refresh-btn" onClick={refresh} disabled={busy}><RefreshCw size={15} className={busy ? "spin" : ""}/> Refresh</button>
+          </div>
+
+          {!projectId ? (
+            <section className="panel project-select">
+              <div className="panel-icon"><Server/></div>
+              <h2>Choose your project</h2>
+              <p>Select an existing project or create a new one.</p>
+
+              {organizationsLoading ? (
+                <p className="hint">Loading organizations...</p>
+              ) : organizations.length === 0 ? (
+                <p className="hint">No organization found for this account.</p>
+              ) : (
+                <>
+                  <label className="field-label" htmlFor="organization-select">Organization</label>
+                  <select
+                    id="organization-select"
+                    value={selectedOrganization}
+                    onChange={e => {
+                      setSelectedOrganization(e.target.value);
+                      localStorage.setItem("apishield_organization", e.target.value);
+                    }}
+                  >
+                    {organizations.map(org => (
+                      <option key={org.id} value={org.id}>{org.name}</option>
+                    ))}
+                  </select>
+
+                  <label className="field-label" htmlFor="project-select">Existing projects</label>
+                  <select
+                    id="project-select"
+                    value=""
+                    onChange={e => chooseProject(e.target.value, selectedOrganization)}
+                  >
+                    <option value="">Select a project...</option>
+                    {(organizations.find(o => String(o.id) === selectedOrganization)?.projects || []).map(project => (
+                      <option key={project.id} value={project.id}>{project.name} (#{project.id})</option>
+                    ))}
+                  </select>
+
+                  <div className="project-create-divider">OR CREATE A PROJECT</div>
+                  <form onSubmit={createProject} className="inline-form">
+                    <input
+                      value={newProjectName}
+                      onChange={e => setNewProjectName(e.target.value)}
+                      placeholder="New project name"
+                      minLength={2}
+                      maxLength={120}
+                      required
+                    />
+                    <button className="primary" disabled={busy || newProjectName.trim().length < 2}>
+                      <Plus size={16}/> Create project
+                    </button>
+                  </form>
+                </>
+              )}
+              <button className="secondary" onClick={loadOrganizations} disabled={organizationsLoading}>
+                <RefreshCw size={15}/> Refresh organizations
+              </button>
+            </section>
+          ) : (
+            <>
+              <div className="project-bar">
+                <div><span className="project-dot"/> ACTIVE PROJECT <strong>#{projectId}</strong></div>
+                <button onClick={() => {
+                  localStorage.removeItem("apishield_project");
+                  setProjectId("");
+                  setProjectInput("");
+                  setMessage("");
+                  loadOrganizations();
+                }} className="text-button">Change project</button>
+              </div>
+              {message && <div className="alert success"><CheckCircle2 size={17}/>{message}<button onClick={() => setMessage("")}><X size={15}/></button></div>}
+              {error && <div className="alert error"><AlertTriangle size={17}/>{error}<button onClick={() => setError("")}><X size={15}/></button></div>}
+
+              {page === "overview" && <>
+                <div className="stats-grid">{stats.map(s => <div className="stat-card" key={s.label}><div className={`stat-icon ${s.tone}`}><s.icon size={19}/></div><div className="stat-label">{s.label}</div><div className="stat-value">{s.value}</div><div className="stat-foot">Project #{projectId}</div></div>)}</div>
+                <div className="dashboard-grid">
+                  <section className="panel"><div className="panel-head"><div><h2>Recent verification runs</h2><p>Latest security verification activity</p></div><button className="text-button" onClick={() => setPage("verification")}>View all <ChevronRight size={14}/></button></div>
+                    {runs.length ? <div className="table-wrap"><table><thead><tr><th>RUN</th><th>STATUS</th><th>POLICIES</th><th>DATE</th></tr></thead><tbody>{runs.slice(0,5).map(r=><tr key={r.id}><td className="mono">#{r.id}</td><td><span className={`pill ${r.status.toLowerCase()}`}>{r.status}</span></td><td>{r.total}</td><td>{r.created_at ? new Date(r.created_at).toLocaleString() : "—"}</td></tr>)}</tbody></table></div> : <Empty icon={Activity} title="No verification runs yet" text="Run your first policy verification to see results here."/>}
+                  </section>
+                  <section className="panel quick-panel"><div className="panel-head"><div><h2>Quick actions</h2><p>Continue securing your API</p></div></div>
+                    <button className="quick-action" onClick={() => setPage("contracts")}><div className="quick-icon purple"><Upload/></div><div><strong>Import API contract</strong><small>Analyze an OpenAPI specification</small></div><ChevronRight/></button>
+                    <button className="quick-action" onClick={() => setPage("policies")}><div className="quick-icon blue"><ShieldCheck/></div><div><strong>Create security policy</strong><small>Define authorization requirements</small></div><ChevronRight/></button>
+                    <button className="quick-action" onClick={runVerification} disabled={busy}><div className="quick-icon green"><Activity/></div><div><strong>Run verification</strong><small>Evaluate saved policies</small></div><ChevronRight/></button>
+                  </section>
+                </div>
+                <section className="panel info-panel"><div className="info-symbol"><CircleHelp/></div><div><strong>Verification transparency</strong><p>Context simulations do not contact live APIs. Results without supplied verification context are marked UNVERIFIED, not PASS.</p></div></section>
+              </>}
+
+              {page === "contracts" && <>
+                <section className="panel"><div className="panel-head"><div><h2>Import OpenAPI contract</h2><p>Upload the API specification as JSON or YAML text.</p></div><FileCode2 className="panel-title-icon"/></div>
+                  <form onSubmit={importContract}><textarea className="code-input" value={contract} onChange={e => setContract(e.target.value)} placeholder={'openapi: 3.1.0\ninfo:\n  title: Example API\n  version: 1.0.0\npaths:\n  /users:\n    get:\n      security:\n        - BearerAuth: []\n      responses:\n        "200":\n          description: OK'} required/><div className="form-footer"><span className="hint">Maximum size: 1 MB · OpenAPI 3.0 / 3.1</span><button className="primary" disabled={busy || !contract.trim()}><Upload size={16}/> Import contract</button></div></form>
+                </section>
+                <section className="panel"><div className="panel-head"><div><h2>Contract history</h2><p>Previously imported API versions</p></div><button className="secondary" onClick={loadRegression} disabled={busy}>Analyze regression <Activity size={15}/></button></div>
+                  {contracts.length ? <div className="table-wrap"><table><thead><tr><th>VERSION</th><th>API TITLE</th><th>OPENAPI</th><th>ENDPOINTS</th><th>ISSUES</th><th>IMPORTED</th></tr></thead><tbody>{contracts.map(c=><tr key={c.id}><td className="mono">v{c.version}</td><td>{c.title || "Untitled API"}</td><td>{c.openapi_version}</td><td>{c.endpoint_count}</td><td>{c.issue_count}</td><td>{c.created_at ? new Date(c.created_at).toLocaleDateString() : "—"}</td></tr>)}</tbody></table></div> : <Empty icon={FileCode2} title="No contracts imported" text="Import an OpenAPI specification to begin contract analysis."/>}
+                </section>
+              </>}
+
+              {page === "policies" && <>
+                <section className="panel"><div className="panel-head"><div><h2>Create security policy</h2><p>Define a rule to evaluate within your project.</p></div><ShieldCheck className="panel-title-icon"/></div>
+                  <form onSubmit={createPolicy} className="policy-form"><div className="field"><label>Policy name</label><input value={policyName} onChange={e=>setPolicyName(e.target.value)} placeholder="e.g. Enforce tenant isolation" required/></div><div className="field"><label>Policy type</label><select value={policyType} onChange={e=>{setPolicyType(e.target.value);setPolicyConfig(e.target.value==="tenant_isolation"?'{"tenant_field":"tenant_id"}':e.target.value==="role_access"?'{"allowed_roles":["admin"]}':'{"owner_field":"user_id"}');}}><option value="tenant_isolation">Tenant isolation</option><option value="role_access">Role access</option><option value="resource_ownership">Resource ownership</option></select></div><div className="field"><label>Configuration (JSON)</label><textarea className="json-input" value={policyConfig} onChange={e=>setPolicyConfig(e.target.value)} required/></div><div className="form-footer"><span className="hint">Policy configuration is validated by the backend.</span><button className="primary" disabled={busy || !policyName.trim()}><Plus size={16}/> Create policy</button></div></form>
+                </section>
+                <section className="panel"><div className="panel-head"><div><h2>Saved policies</h2><p>{policies.length} policies configured for this project</p></div></div>
+                  {policies.length ? <div className="table-wrap"><table><thead><tr><th>POLICY</th><th>TYPE</th><th>STATUS</th><th>CONFIGURATION</th></tr></thead><tbody>{policies.map(p=><tr key={p.id}><td><strong>{p.name}</strong><div className="subtext mono">{p.policy_uid}</div></td><td>{p.policy_type.replaceAll("_"," ")}</td><td><span className={`pill ${p.enabled ? "pass" : "unknown"}`}>{p.enabled ? "ENABLED" : "DISABLED"}</span></td><td><code>{JSON.stringify(p.config)}</code></td></tr>)}</tbody></table></div> : <Empty icon={ShieldCheck} title="No policies configured" text="Create your first security policy above."/>}
+                </section>
+              </>}
+
+              {page === "analysis" && <>
+                <section className="panel analysis-toolbar">
+                  <div>
+                    <div className="eyebrow">STATIC CONTRACT ASSESSMENT</div>
+                    <h2>OpenAPI security analysis</h2>
+                    <p>Select an imported contract version to inspect its findings.</p>
+                  </div>
+                  <div className="analysis-controls">
+                    <select
+                      value={analysisVersion}
+                      onChange={e => loadSecurityAnalysis(e.target.value)}
+                      disabled={analysisLoading || !contracts.length}
+                      aria-label="Contract version"
+                    >
+                      {contracts.map(c => (
+                        <option key={c.id} value={String(c.version)}>
+                          Version {c.version} · {c.title || "Untitled API"}
+                        </option>
+                      ))}
+                    </select>
+                    <button className="secondary" onClick={() => loadSecurityAnalysis()} disabled={analysisLoading}>
+                      <RefreshCw size={14} className={analysisLoading ? "spin" : ""}/>
+                      Analyze
+                    </button>
+                    <button className="primary" onClick={downloadAnalysis} disabled={!analysisData}>
+                      <Download size={15}/> Export JSON
+                    </button>
+                  </div>
+                </section>
+
+                {!contracts.length ? (
+                  <section className="panel">
+                    <Empty icon={FileCode2} title="No contract available" text="Import an OpenAPI specification in API contracts first."/>
+                  </section>
+                ) : analysisLoading && !analysisData ? (
+                  <section className="panel"><Empty icon={Activity} title="Loading analysis" text="Retrieving the saved security report…"/></section>
+                ) : analysisData?.security_analysis ? (() => {
+                  const a = analysisData.security_analysis;
+                  const issues = a.issues || [];
+                  const endpoints = a.endpoints || [];
+                  const counts = a.severity_counts || {};
+                  const risk = String(a.risk_level || "informational").toLowerCase();
+                  const score = Number(a.risk_score || 0);
+                  const visibleIssues = findingFilter === "all"
+                    ? issues
+                    : issues.filter(i =>
+                        String(i.risk_level || i.severity || "info").toLowerCase() === findingFilter
+                      );
+                  const severityOrder = ["critical", "high", "medium", "low", "info", "warning", "error"];
+                  const severityValue = value => String(value || "info").toLowerCase();
+                  const severityLabel = value => severityValue(value).toUpperCase();
+
+                  return <>
+                    <div className="analysis-meta">
+                      <span><FileCode2 size={14}/> {analysisData.title || "Untitled API"}</span>
+                      <span>OpenAPI {analysisData.openapi_version}</span>
+                      <span>Version {analysisData.version}</span>
+                      <span>{a.analyzer_version || "Analyzer"} </span>
+                    </div>
+
+                    <div className="analysis-summary-grid">
+                      <section className="panel risk-card">
+                        <div className="stat-label">HEURISTIC RISK SCORE</div>
+                        <div className="risk-score-row">
+                          <strong>{score}<small>/100</small></strong>
+                          <span className={`risk-pill ${risk}`}>{risk.toUpperCase()}</span>
+                        </div>
+                        <div className="risk-track">
+                          <div className={`risk-fill ${risk}`} style={{width: `${Math.min(100, Math.max(0, score))}%`}}/>
+                        </div>
+                        <p>Weighted static-analysis score. Not a probability of compromise.</p>
+                      </section>
+                      <section className="panel analysis-metric">
+                        <div className="stat-icon purple"><FileSearch size={19}/></div>
+                        <div className="stat-label">TOTAL FINDINGS</div>
+                        <strong>{a.issue_count ?? issues.length}</strong>
+                        <small>Contract-level observations</small>
+                      </section>
+                      <section className="panel analysis-metric">
+                        <div className="stat-icon blue"><Server size={19}/></div>
+                        <div className="stat-label">ENDPOINTS</div>
+                        <strong>{a.endpoint_count ?? endpoints.length}</strong>
+                        <small>Analyzed operations</small>
+                      </section>
+                      <section className="panel analysis-metric">
+                        <div className="stat-icon green"><KeyRound size={19}/></div>
+                        <div className="stat-label">SECURITY SCHEMES</div>
+                        <strong>{a.scheme_count ?? (a.schemes || []).length}</strong>
+                        <small>Declared schemes</small>
+                      </section>
+                    </div>
+
+                    <div className="severity-grid">
+                      {[
+                        ["critical", "Critical", "critical"],
+                        ["high", "High", "high"],
+                        ["medium", "Medium", "medium"],
+                        ["low", "Low", "low"],
+                        ["info", "Informational", "info"],
+                      ].map(([key, label, cls]) => (
+                        <button
+                          key={key}
+                          className={`severity-card ${cls} ${findingFilter === key ? "selected" : ""}`}
+                          onClick={() => setFindingFilter(findingFilter === key ? "all" : key)}
+                        >
+                          <span>{label}</span>
+                          <strong>{counts[key] ?? issues.filter(i => severityValue(i.risk_level || i.severity) === key).length}</strong>
+                        </button>
+                      ))}
+                    </div>
+
+                    <section className="panel">
+                      <div className="panel-head">
+                        <div>
+                          <h2>Security findings</h2>
+                          <p>{visibleIssues.length} findings displayed · Select a finding for evidence and remediation.</p>
+                        </div>
+                        <button className="text-button" onClick={() => setFindingFilter("all")}>
+                          <Filter size={13}/> Clear filter
+                        </button>
+                      </div>
+
+                      {visibleIssues.length ? (
+                        <div className="findings-list">
+                          {visibleIssues.map((issue, index) => {
+                            const id = `${analysisVersion}-${index}-${issue.type || "finding"}`;
+                            const open = expandedFinding === id;
+                            const level = severityValue(issue.risk_level || issue.severity);
+                            return (
+                              <article className={`finding-item ${open ? "expanded" : ""}`} key={id}>
+                                <button className="finding-trigger" onClick={() => setExpandedFinding(open ? null : id)}>
+                                  <span className={`finding-severity ${level}`}>{severityLabel(level)}</span>
+                                  <span className="finding-main">
+                                    <strong>{issue.title || issue.type || "Security finding"}</strong>
+                                    <small className="mono">{issue.method ? `${issue.method} ` : ""}{issue.path || "Global configuration"}</small>
+                                  </span>
+                                  <span className="finding-type">{issue.type || "finding"}</span>
+                                  <ChevronRight size={17} className={open ? "finding-chevron open" : "finding-chevron"}/>
+                                </button>
+                                {open && (
+                                  <div className="finding-details">
+                                    <p>{issue.message || "No additional description provided."}</p>
+                                    <div className="finding-detail-grid">
+                                      <div>
+                                        <label>EVIDENCE</label>
+                                        <pre>{JSON.stringify(issue.evidence ?? {}, null, 2)}</pre>
+                                      </div>
+                                      <div>
+                                        <label>RECOMMENDATION</label>
+                                        <p>{issue.recommendation || "Review this finding and define an appropriate security control."}</p>
+                                      </div>
+                                    </div>
+                                    {issue.scheme && <div className="finding-extra">Security scheme: <code>{issue.scheme}</code></div>}
+                                    <div className="finding-extra">Source: {issue.source || "OpenAPI contract analysis"} · Runtime verified: <strong>No</strong></div>
+                                  </div>
+                                )}
+                              </article>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <Empty icon={ShieldCheck} title={findingFilter === "all" ? "No findings reported" : "No findings at this severity"} text="There are no matching findings in this contract analysis."/>
+                      )}
+                    </section>
+
+                    <section className="panel">
+                      <div className="panel-head">
+                        <div><h2>Endpoint security overview</h2><p>Declared security status for each OpenAPI operation.</p></div>
+                      </div>
+                      {endpoints.length ? (
+                        <div className="table-wrap">
+                          <table>
+                            <thead><tr><th>METHOD</th><th>PATH</th><th>OPERATION</th><th>SECURITY STATUS</th></tr></thead>
+                            <tbody>
+                              {endpoints.map((ep, index) => {
+                                const status = String(ep.security_status || ep.status || "unknown").toLowerCase();
+                                return <tr key={`${ep.method}-${ep.path}-${index}`}>
+                                  <td><span className={`method-tag ${String(ep.method || "get").toLowerCase()}`}>{String(ep.method || "—").toUpperCase()}</span></td>
+                                  <td className="mono">{ep.path || "—"}</td>
+                                  <td>{ep.operation_id || ep.summary || "—"}</td>
+                                  <td><span className={`pill ${status === "protected" ? "pass" : status === "explicitly_public" ? "unknown" : "unverified"}`}>{status.replaceAll("_", " ").toUpperCase()}</span></td>
+                                </tr>;
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : <Empty icon={Server} title="No endpoint details" text="This analysis did not return endpoint-level data."/>}
+                    </section>
+
+                    <div className="disclaimer">
+                      <AlertTriangle size={16}/>
+                      <span>
+                        <strong>Static analysis only.</strong> This report evaluates the OpenAPI contract and its declared configuration. It does not send requests, verify deployed controls, establish exploitability, or prove that the live API is secure. Runtime verified: No.
+                      </span>
+                    </div>
+                  </>;
+                })() : (
+                  <section className="panel">
+                    <Empty icon={FileSearch} title="Select a contract version" text="Choose an imported version above to load its security analysis."/>
+                  </section>
+                )}
+              </>}
+
+              {page === "verification" && <>
+                <section className="panel context-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Verification test contexts</h2>
+                      <p>Provide synthetic values for each saved security policy.</p>
+                    </div>
+                    <button
+                      className="text-button"
+                      type="button"
+                      onClick={() => setVerificationContexts({})}
+                    >
+                      Clear inputs
+                    </button>
+                  </div>
+
+                  {!policies.length ? (
+                    <Empty
+                      icon={ShieldCheck}
+                      title="No security policies"
+                      text="Create a security policy before running verification."
+                    />
+                  ) : (
+                    <div className="context-list">
+                      {policies.map(policy => {
+                        const fields = verificationFields(policy);
+
+                        return (
+                          <div className="context-card" key={policy.policy_uid}>
+                            <div className="context-card-head">
+                              <div>
+                                <strong>{policy.name}</strong>
+                                <span className="context-type">{policy.policy_type.replaceAll("_", " ")}</span>
+                              </div>
+                              <span className={`pill ${policy.enabled ? "pass" : "unknown"}`}>
+                                {policy.enabled ? "ENABLED" : "DISABLED"}
+                              </span>
+                            </div>
+
+                            {!policy.enabled ? (
+                              <p className="context-hint">Disabled policies remain UNVERIFIED.</p>
+                            ) : (
+                              <>
+                                <div className="context-fields">
+                                  {fields.map(field => (
+                                    <label className="context-field" key={field.key}>
+                                      <span>{field.label}</span>
+                                      <input
+                                        type="text"
+                                        value={verificationContexts[policy.policy_uid]?.[field.key] || ""}
+                                        placeholder={field.placeholder}
+                                        onChange={e => setVerificationContexts(current => ({
+                                          ...current,
+                                          [policy.policy_uid]: {
+                                            ...(current[policy.policy_uid] || {}),
+                                            [field.key]: e.target.value,
+                                          },
+                                        }))}
+                                      />
+                                      {field.help && <small>{field.help}</small>}
+                                    </label>
+                                  ))}
+                                </div>
+                                <p className="context-hint">
+                                  {fields.length ? "Leave a field blank to receive UNVERIFIED for incomplete context." : "No supported context fields for this policy type."}
+                                </p>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                <section className="panel verify-banner"><div><div className="eyebrow">POLICY VERIFICATION</div><h2>Evaluate your security controls</h2><p>Run a context simulation against the saved policies. No live API requests are made.</p></div><button className="primary" onClick={runVerification} disabled={busy}><Activity size={17}/>{busy ? "Running…" : "Run verification"}</button></section>
+                <div className="stats-grid compact"><div className="stat-card"><div className="stat-label">Total policies</div><div className="stat-value">{runs[0]?.total ?? "—"}</div></div><div className="stat-card"><div className="stat-label">Passed</div><div className="stat-value success-text">{runs[0]?.passed ?? "—"}</div></div><div className="stat-card"><div className="stat-label">Failed</div><div className="stat-value danger-text">{runs[0]?.failed ?? "—"}</div></div><div className="stat-card"><div className="stat-label">Unverified</div><div className="stat-value warning-text">{runs[0]?.unverified ?? "—"}</div></div></div>
+                <section className="panel"><div className="panel-head"><div><h2>Verification history</h2><p>Persisted verification runs and summaries</p></div></div>
+                  {runs.length ? <div className="table-wrap"><table><thead><tr><th>RUN</th><th>STATUS</th><th>TOTAL</th><th>PASSED</th><th>FAILED</th><th>UNVERIFIED</th><th>DATE</th></tr></thead><tbody>{runs.map(r=><tr key={r.id}><td className="mono">#{r.id}</td><td><span className={`pill ${r.status.toLowerCase()}`}>{r.status}</span></td><td>{r.total}</td><td className="success-text">{r.passed}</td><td className="danger-text">{r.failed}</td><td className="warning-text">{r.unverified}</td><td>{r.created_at ? new Date(r.created_at).toLocaleString() : "—"}</td></tr>)}</tbody></table></div> : <Empty icon={Activity} title="No verification history" text="Start a verification run to generate your first report."/>}
+                </section>
+                <div className="disclaimer"><AlertTriangle size={16}/><span>Current verification mode: context simulation. It does not establish the security of a live API. A PASS only means the supplied simulation context satisfied the configured policy.</span></div>
+              </>}
+            </>
+          )}
+          <footer><span>© 2026 APIShield</span><span>API Security Verification Platform</span><a href={`${API}/docs`} target="_blank" rel="noreferrer">API documentation <ExternalLink size={12}/></a></footer>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function Empty({icon: Icon, title, text}) {
+  return <div className="empty-state"><div><Icon size={22}/></div><strong>{title}</strong><p>{text}</p></div>;
+}
+
+createRoot(document.getElementById("root")).render(<App/>);

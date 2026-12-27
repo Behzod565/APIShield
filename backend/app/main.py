@@ -1,7 +1,33 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from backend.app.api.auth import router as auth_router
 from backend.app.api.projects import router as projects_router
+from backend.app.api.policies import router as policies_router
+from backend.app.api.contracts import router as contracts_router
+from backend.app.api.verifications import router as verifications_router
+from backend.app.security_headers import router as security_headers_router
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+
+        security_headers = {
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+            "Content-Security-Policy": "default-src 'self'",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        }
+
+        for key, value in security_headers.items():
+            response.headers[key] = value
+
+        request.app.state.security_response_headers = dict(response.headers)
+        return response
+
 
 app = FastAPI(
     title="APIShield",
@@ -9,8 +35,25 @@ app = FastAPI(
     version="0.1.0",
 )
 
+app.add_middleware(SecurityHeadersMiddleware)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 app.include_router(auth_router)
 app.include_router(projects_router)
+app.include_router(policies_router)
+app.include_router(contracts_router)
+app.include_router(verifications_router)
+app.include_router(security_headers_router)
 
 
 @app.get("/health", tags=["System"])

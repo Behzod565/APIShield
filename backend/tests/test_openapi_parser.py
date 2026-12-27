@@ -221,3 +221,63 @@ paths:
 
     with pytest.raises(OpenAPIParseError, match="Only local"):
         parse_openapi(specification)
+
+
+def test_security_schemes_are_extracted():
+    specification = """
+openapi: 3.0.3
+info:
+  title: Security API
+  version: 1.0.0
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    oauthAuth:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://example.com/token
+          scopes:
+            users:read: Read users
+paths:
+  /users:
+    get:
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+"""
+
+    result = parse_openapi(specification)
+    schemes = result["security_schemes"]
+
+    assert schemes["bearerAuth"]["type"] == "http"
+    assert schemes["bearerAuth"]["scheme"] == "bearer"
+    assert schemes["apiKeyAuth"]["in"] == "header"
+    assert schemes["apiKeyAuth"]["name"] == "X-API-Key"
+    assert schemes["oauthAuth"]["type"] == "oauth2"
+    assert "users:read" in (
+        schemes["oauthAuth"]["flows"]["clientCredentials"]["scopes"]
+    )
+
+
+def test_missing_security_schemes_returns_empty_dictionary():
+    specification = """
+openapi: 3.0.3
+info:
+  title: Public API
+  version: 1.0.0
+paths:
+  /health:
+    get: {}
+"""
+
+    result = parse_openapi(specification)
+
+    assert result["security_schemes"] == {}

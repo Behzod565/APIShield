@@ -111,6 +111,16 @@ def parse_openapi(content: str) -> dict[str, Any]:
     if not isinstance(global_security, list):
         raise OpenAPIParseError("Global security must be a list")
 
+    components = specification.get("components", {})
+
+    if not isinstance(components, dict):
+        raise OpenAPIParseError("Components must be an object")
+
+    security_schemes = components.get("securitySchemes", {})
+
+    if not isinstance(security_schemes, dict):
+        raise OpenAPIParseError("Security schemes must be an object")
+
     endpoints = []
 
     for path, path_item in paths.items():
@@ -163,6 +173,7 @@ def parse_openapi(content: str) -> dict[str, Any]:
         "openapi_version": version,
         "title": info.get("title"),
         "description": info.get("description"),
+        "security_schemes": security_schemes,
         "endpoint_count": len(endpoints),
         "endpoints": endpoints,
     }
