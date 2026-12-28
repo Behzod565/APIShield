@@ -71,6 +71,7 @@ function App() {
   const [lastVerification, setLastVerification] = useState(null);
   const [contracts, setContracts] = useState([]);
   const [runs, setRuns] = useState([]);
+  const [selectedRun, setSelectedRun] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [contract, setContract] = useState("");
@@ -358,6 +359,16 @@ function App() {
     }
   }
 
+  async function loadVerificationRun(runId) {
+    setError("");
+    try {
+      const data = await request(`/projects/${projectId}/verifications/${runId}`);
+      setSelectedRun(data);
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
   async function loadRegression() {
     if (!projectId) return;
     setRegressionLoading(true);
@@ -610,7 +621,7 @@ function App() {
                 <div className="stats-grid">{stats.map(s => <div className="stat-card" key={s.label}><div className={`stat-icon ${s.tone}`}><s.icon size={19}/></div><div className="stat-label">{s.label}</div><div className="stat-value">{s.value}</div><div className="stat-foot">Project #{projectId}</div></div>)}</div>
                 <div className="dashboard-grid">
                   <section className="panel"><div className="panel-head"><div><h2>Recent verification runs</h2><p>Latest security verification activity</p></div><button className="text-button" onClick={() => setPage("verification")}>View all <ChevronRight size={14}/></button></div>
-                    {runs.length ? <div className="table-wrap"><table><thead><tr><th>RUN</th><th>STATUS</th><th>POLICIES</th><th>DATE</th></tr></thead><tbody>{runs.slice(0,5).map(r=><tr key={r.id}><td className="mono">#{r.id}</td><td><span className={`pill ${r.status.toLowerCase()}`}>{r.status}</span></td><td>{r.total}</td><td>{r.created_at ? new Date(r.created_at).toLocaleString() : "—"}</td></tr>)}</tbody></table></div> : <Empty icon={Activity} title="No verification runs yet" text="Run your first policy verification to see results here."/>}
+                    {runs.length ? <div className="table-wrap"><table><thead><tr><th>RUN</th><th>STATUS</th><th>POLICIES</th><th>DATE</th></tr></thead><tbody>{runs.slice(0,5).map(r=><tr key={r.id} onClick={() => loadVerificationRun(r.id)} style={{cursor: "pointer"}}><td className="mono">#{r.id}</td><td><span className={`pill ${r.status.toLowerCase()}`}>{r.status}</span></td><td>{r.total}</td><td>{r.created_at ? new Date(r.created_at).toLocaleString() : "—"}</td></tr>)}</tbody></table></div> : <Empty icon={Activity} title="No verification runs yet" text="Run your first policy verification to see results here."/>}
                   </section>
                   <section className="panel quick-panel"><div className="panel-head"><div><h2>Quick actions</h2><p>Continue securing your API</p></div></div>
                     <button className="quick-action" onClick={() => setPage("contracts")}><div className="quick-icon purple"><Upload/></div><div><strong>Import API contract</strong><small>Analyze an OpenAPI specification</small></div><ChevronRight/></button>
@@ -623,7 +634,7 @@ function App() {
 
               {page === "contracts" && <>
                 <section className="panel"><div className="panel-head"><div><h2>Import OpenAPI contract</h2><p>Upload the API specification as JSON or YAML text.</p></div><FileCode2 className="panel-title-icon"/></div>
-                  <form onSubmit={importContract}><textarea className="code-input" value={contract} onChange={e => setContract(e.target.value)} placeholder={'openapi: 3.1.0\ninfo:\n  title: Example API\n  version: 1.0.0\npaths:\n  /users:\n    get:\n      security:\n        - BearerAuth: []\n      responses:\n        "200":\n          description: OK'} required/><div className="form-footer"><span className="hint">Maximum size: 1 MB · OpenAPI 3.0 / 3.1</span><button className="primary" disabled={busy || !contract.trim()}><Upload size={16}/> Import contract</button></div></form>
+                  <form onSubmit={importContract}><textarea className="code-input" value={contract} onChange={e => setContract(e.target.value)} placeholder="Paste your OpenAPI JSON or YAML specification here." required/><div className="form-footer"><span className="hint">Maximum size: 1 MB · OpenAPI 3.0 / 3.1</span><button className="primary" disabled={busy || !contract.trim()}><Upload size={16}/> Import contract</button></div></form>
                 </section>
                 <section className="panel"><div className="panel-head"><div><h2>Contract history</h2><p>Previously imported API versions</p></div><button className="secondary" onClick={loadRegression} disabled={busy || regressionLoading}>{regressionLoading ? "Analyzing…" : "Analyze regression"} <Activity size={15}/></button></div>
                   {contracts.length ? <div className="table-wrap"><table><thead><tr><th>VERSION</th><th>API TITLE</th><th>OPENAPI</th><th>ENDPOINTS</th><th>ISSUES</th><th>IMPORTED</th></tr></thead><tbody>{contracts.map(c=><tr key={c.id}><td className="mono">v{c.version}</td><td>{c.title || "Untitled API"}</td><td>{c.openapi_version}</td><td>{c.endpoint_count}</td><td>{c.issue_count}</td><td>{c.created_at ? new Date(c.created_at).toLocaleDateString() : "—"}</td></tr>)}</tbody></table></div> : <Empty icon={FileCode2} title="No contracts imported" text="Import an OpenAPI specification to begin contract analysis."/>}
@@ -1168,6 +1179,30 @@ function App() {
                 <section className="panel"><div className="panel-head"><div><h2>Verification history</h2><p>Persisted verification runs and summaries</p></div></div>
                   {runs.length ? <div className="table-wrap"><table><thead><tr><th>RUN</th><th>STATUS</th><th>TOTAL</th><th>PASSED</th><th>FAILED</th><th>UNVERIFIED</th><th>DATE</th></tr></thead><tbody>{runs.map(r=><tr key={r.id}><td className="mono">#{r.id}</td><td><span className={`pill ${r.status.toLowerCase()}`}>{r.status}</span></td><td>{r.total}</td><td className="success-text">{r.passed}</td><td className="danger-text">{r.failed}</td><td className="warning-text">{r.unverified}</td><td>{r.created_at ? new Date(r.created_at).toLocaleString() : "—"}</td></tr>)}</tbody></table></div> : <Empty icon={Activity} title="No verification history" text="Start a verification run to generate your first report."/>}
                 </section>
+                {selectedRun && (
+                  <section className="panel">
+                    <div className="panel-head">
+                      <div>
+                        <h2>Verification run #{selectedRun.run_id}</h2>
+                        <p>Individual policy evaluation results</p>
+                      </div>
+                      <button className="secondary" onClick={() => setSelectedRun(null)}>Close</button>
+                    </div>
+                    {selectedRun.results?.map((item, index) => (
+                      <div className="runtime-result" key={`${item.policy_uid}-${index}`}>
+                        <div>
+                          <strong>{item.policy_name}</strong>
+                          <small>{item.policy_type} · {item.policy_uid}</small>
+                          <small>{item.reason || "No reason provided."}</small>
+                          {item.evidence != null && (
+                            <pre className="mono">{JSON.stringify(item.evidence, null, 2)}</pre>
+                          )}
+                        </div>
+                        <span className={`pill ${item.status.toLowerCase()}`}>{item.status}</span>
+                      </div>
+                    ))}
+                  </section>
+                )}
                 <div className="disclaimer"><AlertTriangle size={16}/><span>Policy results evaluate supplied simulation contexts. Runtime checks test local endpoint availability and HTTP responses; they do not establish API security.</span></div>
               </>}
             </>
