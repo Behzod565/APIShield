@@ -244,3 +244,30 @@
 .regression-transparency p{line-height:1.7}
 @media(max-width:900px){.regression-stats,.regression-change-grid,.regression-policy-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.regression-toolbar{align-items:flex-start;flex-direction:column}}
 @media(max-width:600px){.regression-stats,.regression-change-grid,.regression-policy-summary,.regression-finding-meta{grid-template-columns:1fr}.regression-actions{width:100%}.regression-actions button{flex:1}.regression-meta-count{margin-left:0}}
+
+
+/* Local runtime verification */
+.runtime-panel { margin-bottom: 17px; }
+.runtime-field { display: grid; gap: 8px; }
+.runtime-field span { font-size: 10px; color: #9baac0; font-weight: 600; }
+.runtime-field input {
+  width: 100%; height: 40px; background: #0b1321;
+  border: 1px solid #2b3a51; border-radius: 7px;
+  padding: 0 12px; color: #e3ebf7; font-size: 11px;
+}
+.runtime-hint { color: #8291a7; font-size: 10px; line-height: 1.6; margin: 9px 0 0; }
+.runtime-results { display: grid; gap: 10px; }
+.runtime-result {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 14px; padding: 13px; border: 1px solid #29374d;
+  background: #0d1726; border-radius: 8px;
+}
+.runtime-result strong { display: block; font-size: 11px; }
+.runtime-result small { display: block; color: #8291a7; margin-top: 5px; font-size: 10px; }
+.runtime-result pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; color: #9aabc3;
+  font-size: 10px; margin: 9px 0 0;
+}
+@media(max-width:720px) {
+  .runtime-result { flex-direction: column; }
+}

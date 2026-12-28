@@ -67,6 +67,8 @@ function App() {
   const [health, setHealth] = useState("checking");
   const [policies, setPolicies] = useState([]);
   const [verificationContexts, setVerificationContexts] = useState({});
+  const [runtimeBaseUrl, setRuntimeBaseUrl] = useState("");
+  const [lastVerification, setLastVerification] = useState(null);
   const [contracts, setContracts] = useState([]);
   const [runs, setRuns] = useState([]);
   const [message, setMessage] = useState("");
@@ -336,11 +338,17 @@ function App() {
 
       const data = await request(`/projects/${projectId}/verifications`, {
         method: "POST",
-        body: JSON.stringify({ contexts }),
+        body: JSON.stringify({
+          contexts,
+          ...(runtimeBaseUrl.trim()
+            ? { runtime_base_url: runtimeBaseUrl.trim() }
+            : {}),
+        }),
       });
 
+      setLastVerification(data);
       setMessage(
-        `Verification run #${data.run_id}: ${data.status}. ${data.passed} passed, ${data.failed} failed, ${data.unverified} unverified. Context simulation only.`
+        `Verification run #${data.run_id}: ${data.status}. ${data.passed} passed, ${data.failed} failed, ${data.unverified} unverified.`
       );
       await refresh();
     } catch (e) {
@@ -1061,12 +1069,106 @@ function App() {
                   )}
                 </section>
 
-                <section className="panel verify-banner"><div><div className="eyebrow">POLICY VERIFICATION</div><h2>Evaluate your security controls</h2><p>Run a context simulation against the saved policies. No live API requests are made.</p></div><button className="primary" onClick={runVerification} disabled={busy}><Activity size={17}/>{busy ? "Running…" : "Run verification"}</button></section>
+                <section className="panel runtime-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Local runtime verification</h2>
+                      <p>Test imported OpenAPI GET endpoints against your own local server.</p>
+                    </div>
+                  </div>
+                  <label className="runtime-field">
+                    <span>Local API base URL</span>
+                    <input
+                      type="url"
+                      value={runtimeBaseUrl}
+                      onChange={e => setRuntimeBaseUrl(e.target.value)}
+                      placeholder="http://127.0.0.1:8000"
+                    />
+                  </label>
+                  <p className="runtime-hint">
+                    Only localhost or a loopback IP is accepted. HTTP only. No external hosts.
+                    Leave blank to run policy context simulation only.
+                  </p>
+                </section>
+
+                <section className="panel verify-banner"><div><div className="eyebrow">POLICY VERIFICATION</div><h2>Evaluate your security controls</h2><p>Evaluate saved policies and optionally test GET endpoints on your own local API server.</p></div><button className="primary" onClick={runVerification} disabled={busy}><Activity size={17}/>{busy ? "Running…" : "Run verification"}</button></section>
+                {lastVerification?.runtime && (
+                  <section className="panel">
+                    <div className="panel-head">
+                      <div>
+                        <h2>Runtime verification report</h2>
+                        <p>
+                          {lastVerification.live_api_test_performed
+                            ? "Local HTTP requests were attempted."
+                            : "No live API requests were performed."}
+                        </p>
+                      </div>
+                      <span className={`pill ${lastVerification.runtime.status.toLowerCase()}`}>
+                        {lastVerification.runtime.status}
+                      </span>
+                    </div>
+
+                    {lastVerification.runtime.error && (
+                      <div className="alert error">
+                        {lastVerification.runtime.error}
+                      </div>
+                    )}
+
+                    <div className="stats-grid compact">
+                      <div className="stat-card">
+                        <div className="stat-label">Endpoints checked</div>
+                        <div className="stat-value">{lastVerification.runtime.total}</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="stat-label">Passed</div>
+                        <div className="stat-value success-text">{lastVerification.runtime.passed}</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="stat-label">Failed</div>
+                        <div className="stat-value danger-text">{lastVerification.runtime.failed}</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="stat-label">Unverified</div>
+                        <div className="stat-value warning-text">{lastVerification.runtime.unverified}</div>
+                      </div>
+                    </div>
+
+                    {lastVerification.runtime.results?.length > 0 ? (
+                      <div className="runtime-results">
+                        {lastVerification.runtime.results.map((item, index) => (
+                          <div className="runtime-result" key={`${item.path}-${index}`}>
+                            <div>
+                              <strong className="mono">{item.method} {item.path}</strong>
+                              <small>{item.reason}</small>
+                              <small>
+                                HTTP {item.http_status ?? "—"}
+                                {" · "}
+                                {item.response_time_ms != null
+                                  ? `${item.response_time_ms} ms`
+                                  : "No response time"}
+                                {" · "}
+                                {item.response_bytes != null
+                                  ? `${item.response_bytes} bytes`
+                                  : "No response body"}
+                              </small>
+                            </div>
+                            <span className={`pill ${item.status.toLowerCase()}`}>
+                              {item.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="runtime-hint">No endpoint results are available.</p>
+                    )}
+                  </section>
+                )}
+
                 <div className="stats-grid compact"><div className="stat-card"><div className="stat-label">Total policies</div><div className="stat-value">{runs[0]?.total ?? "—"}</div></div><div className="stat-card"><div className="stat-label">Passed</div><div className="stat-value success-text">{runs[0]?.passed ?? "—"}</div></div><div className="stat-card"><div className="stat-label">Failed</div><div className="stat-value danger-text">{runs[0]?.failed ?? "—"}</div></div><div className="stat-card"><div className="stat-label">Unverified</div><div className="stat-value warning-text">{runs[0]?.unverified ?? "—"}</div></div></div>
                 <section className="panel"><div className="panel-head"><div><h2>Verification history</h2><p>Persisted verification runs and summaries</p></div></div>
                   {runs.length ? <div className="table-wrap"><table><thead><tr><th>RUN</th><th>STATUS</th><th>TOTAL</th><th>PASSED</th><th>FAILED</th><th>UNVERIFIED</th><th>DATE</th></tr></thead><tbody>{runs.map(r=><tr key={r.id}><td className="mono">#{r.id}</td><td><span className={`pill ${r.status.toLowerCase()}`}>{r.status}</span></td><td>{r.total}</td><td className="success-text">{r.passed}</td><td className="danger-text">{r.failed}</td><td className="warning-text">{r.unverified}</td><td>{r.created_at ? new Date(r.created_at).toLocaleString() : "—"}</td></tr>)}</tbody></table></div> : <Empty icon={Activity} title="No verification history" text="Start a verification run to generate your first report."/>}
                 </section>
-                <div className="disclaimer"><AlertTriangle size={16}/><span>Current verification mode: context simulation. It does not establish the security of a live API. A PASS only means the supplied simulation context satisfied the configured policy.</span></div>
+                <div className="disclaimer"><AlertTriangle size={16}/><span>Policy results evaluate supplied simulation contexts. Runtime checks test local endpoint availability and HTTP responses; they do not establish API security.</span></div>
               </>}
             </>
           )}

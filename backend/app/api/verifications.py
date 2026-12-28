@@ -13,6 +13,7 @@ from backend.app.models.verification_run import (
 )
 from backend.app.schemas.verifications import VerificationRequest
 from backend.app.services.verification_engine import evaluate_verification_batch
+from backend.app.services.runtime_verifier import run_runtime_checks
 
 router = APIRouter(prefix="/projects", tags=["verification"])
 
@@ -46,24 +47,108 @@ def create_verification(
     ).order_by(ContractVersion.version.desc()).first()
 
     result = evaluate_verification_batch(policies, payload.contexts)
+    saved_results = list(result["results"])
+    runtime_result = None
+
+    if payload.runtime_base_url:
+        endpoints = (
+            (latest_contract.parsed_contract or {}).get("endpoints", [])
+            if latest_contract else []
+        )
+
+        if not latest_contract or not endpoints:
+            runtime_result = {
+                "status": "UNVERIFIED",
+                "execution_type": "local_runtime",
+                "live_api_test_performed": False,
+                "total": 0,
+                "passed": 0,
+                "failed": 0,
+                "unverified": 0,
+                "results": [],
+                "error": "No imported OpenAPI endpoints are available.",
+            }
+        else:
+            runtime_result = run_runtime_checks(
+                endpoints,
+                payload.runtime_base_url,
+            )
+
+        for item in runtime_result["results"]:
+            saved_results.append({
+                "policy_uid": None,
+                "policy_name": f'{item.get("method", "GET")} {item.get("path", "Unknown endpoint")}',
+                "policy_type": "runtime_endpoint",
+                "status": item["status"],
+                "reason": item.get("reason", "Runtime check completed."),
+                "evidence": {
+                    key: value
+                    for key, value in item.items()
+                    if key not in {"path", "method", "status", "reason"}
+                },
+            })
+
+        if runtime_result.get("error") and not runtime_result["results"]:
+            saved_results.append({
+                "policy_uid": None,
+                "policy_name": "Runtime target validation",
+                "policy_type": "runtime_target",
+                "status": "UNVERIFIED",
+                "reason": runtime_result["error"],
+                "evidence": {
+                    "execution_type": "local_runtime",
+                    "live_api_test_performed": False,
+                },
+            })
+
+    counts = {
+        status.lower(): sum(
+            item["status"] == status for item in saved_results
+        )
+        for status in ("PASS", "FAIL", "UNVERIFIED")
+    }
+
+    overall = (
+        "FAIL" if counts["fail"]
+        else "UNVERIFIED" if counts["unverified"]
+        else "PASS"
+    )
+
+    response = {
+        "status": overall,
+        "total": len(saved_results),
+        "passed": counts["pass"],
+        "failed": counts["fail"],
+        "unverified": counts["unverified"],
+        "results": saved_results,
+        "execution_type": (
+            "policy_simulation_and_local_runtime"
+            if runtime_result else "context_simulation"
+        ),
+        "live_api_test_performed": (
+            runtime_result["live_api_test_performed"]
+            if runtime_result else False
+        ),
+    }
 
     run = VerificationRun(
         project_id=project_id,
         contract_version_id=latest_contract.id if latest_contract else None,
-        status=result["status"],
-        total=result["total"],
-        passed=result["passed"],
-        failed=result["failed"],
-        unverified=result["unverified"],
+        status=response["status"],
+        total=response["total"],
+        passed=response["passed"],
+        failed=response["failed"],
+        unverified=response["unverified"],
         summary={
-            "execution_type": result["execution_type"],
-            "live_api_test_performed": False,
+            "execution_type": response["execution_type"],
+            "live_api_test_performed": response["live_api_test_performed"],
+            "runtime": runtime_result,
         },
     )
     db.add(run)
     db.flush()
 
-    for item in result["results"]:
+    for item in saved_results:
         db.add(VerificationResult(
             run_id=run.id,
             policy_uid=item["policy_uid"],
@@ -80,7 +165,8 @@ def create_verification(
     return {
         "run_id": run.id,
         "project_id": project_id,
-        **result,
+        **response,
+        "runtime": runtime_result,
     }
 
 
@@ -148,5 +234,9 @@ def get_verification(
             "reason": item.reason,
             "evidence": item.evidence,
         } for item in results],
-        "live_api_test_performed": False,
+        "execution_type": (run.summary or {}).get("execution_type"),
+        "live_api_test_performed": (
+            (run.summary or {}).get("live_api_test_performed", False)
+        ),
+        "runtime": (run.summary or {}).get("runtime"),
     }
