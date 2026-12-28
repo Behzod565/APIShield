@@ -369,6 +369,48 @@ function App() {
     }
   }
 
+  function downloadVerificationReport() {
+    if (!selectedRun) return;
+
+    const report = {
+      report_type: "APIShield Security Assessment",
+      report_version: "1.0",
+      generated_at: new Date().toISOString(),
+      project_id: Number(projectId),
+      verification: {
+        run_id: selectedRun.run_id,
+        status: selectedRun.status,
+        total: selectedRun.total,
+        passed: selectedRun.passed,
+        failed: selectedRun.failed,
+        unverified: selectedRun.unverified,
+        execution_type: selectedRun.execution_type,
+        live_api_test_performed: selectedRun.live_api_test_performed,
+        runtime: selectedRun.runtime || null,
+        findings: selectedRun.results || [],
+      },
+      interpretation: {
+        PASS: "The evaluated check passed under the supplied conditions.",
+        FAIL: "The evaluated check failed under the supplied conditions.",
+        UNVERIFIED: "The check could not be conclusively verified.",
+        limitation: "Runtime endpoint availability does not prove API security.",
+      },
+    };
+
+    const blob = new Blob(
+      [JSON.stringify(report, null, 2)],
+      { type: "application/json" }
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `apishield-report-run-${selectedRun.run_id}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   async function loadRegression() {
     if (!projectId) return;
     setRegressionLoading(true);
@@ -1186,7 +1228,10 @@ function App() {
                         <h2>Verification run #{selectedRun.run_id}</h2>
                         <p>Individual policy evaluation results</p>
                       </div>
-                      <button className="secondary" onClick={() => setSelectedRun(null)}>Close</button>
+                      <div className="panel-actions">
+                        <button className="secondary" onClick={downloadVerificationReport}><Download size={15}/> Export JSON</button>
+                        <button className="secondary" onClick={() => setSelectedRun(null)}>Close</button>
+                      </div>
                     </div>
                     {selectedRun.results?.map((item, index) => (
                       <div className="runtime-result" key={`${item.policy_uid}-${index}`}>

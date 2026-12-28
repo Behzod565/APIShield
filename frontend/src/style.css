@@ -271,3 +271,11 @@
 @media(max-width:720px) {
   .runtime-result { flex-direction: column; }
 }
+
+
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
