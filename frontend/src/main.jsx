@@ -1484,8 +1484,128 @@ function App() {
   );
 }
 
+
+function LandingPage() {
+  return (
+    <div className="landing">
+      <header className="landing-nav">
+        <a className="landing-brand" href="/">
+          <span className="landing-logo">A</span>
+          APIShield
+        </a>
+        <nav>
+          <a href="#features">Features</a>
+          <a href="#workflow">How it works</a>
+          <a href="#security">Security</a>
+          <a href="https://github.com/Behzod565/APIShield" target="_blank" rel="noreferrer">GitHub ↗</a>
+        </nav>
+        <a className="landing-nav-cta" href="/app">Open dashboard ↗</a>
+      </header>
+
+      <main>
+        <section className="landing-hero">
+          <div className="landing-glow" />
+          <div className="landing-hero-copy">
+            <div className="landing-kicker"><span /> API SECURITY VERIFICATION</div>
+            <h1>Make API authorization <span>verifiable.</span></h1>
+            <p className="landing-lead">
+              Analyze API contracts, define authorization policies, and detect
+              security regressions across multi-tenant REST APIs.
+            </p>
+            <div className="landing-actions">
+              <a className="landing-primary" href="/app">Open APIShield <span>↗</span></a>
+              <a className="landing-secondary" href="#features">Explore capabilities ↓</a>
+            </div>
+            <div className="landing-proof">
+              <span><i /> OpenAPI analysis</span>
+              <span><i /> Policy verification</span>
+              <span><i /> Regression tracking</span>
+            </div>
+          </div>
+
+          <div className="landing-preview">
+            <div className="preview-top">
+              <div><span className="preview-dot" /><span className="preview-dot" /><span className="preview-dot" /></div>
+              <span>APISHIELD / VERIFICATION</span>
+              <span className="preview-live">● LOCAL</span>
+            </div>
+            <div className="preview-body">
+              <div className="preview-heading">
+                <div><small>SECURITY OVERVIEW</small><h3>Verification workspace</h3></div>
+                <span className="preview-tag">POLICY ENGINE</span>
+              </div>
+              <div className="preview-metrics">
+                <div><small>POLICIES</small><strong>—</strong><span>Awaiting run</span></div>
+                <div><small>PROJECTS</small><strong>—</strong><span>Workspace data</span></div>
+                <div><small>REGRESSIONS</small><strong>—</strong><span>Run comparison</span></div>
+              </div>
+              <div className="preview-section">
+                <div className="preview-section-head"><strong>Verification pipeline</strong><span>WORKFLOW</span></div>
+                <div className="preview-step"><b>01</b><span><strong>API contract</strong><small>Import an OpenAPI specification</small></span><em>INPUT</em></div>
+                <div className="preview-step"><b>02</b><span><strong>Authorization policies</strong><small>Define expected access behavior</small></span><em>POLICY</em></div>
+                <div className="preview-step"><b>03</b><span><strong>Verification</strong><small>Evaluate contexts and compare runs</small></span><em>ANALYSIS</em></div>
+              </div>
+              <div className="preview-bottom"><span>● Verification workspace</span><span>APIShield v0.1</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-intro" id="features">
+          <div className="landing-section-label">01 / CAPABILITIES</div>
+          <div className="landing-section-heading">
+            <h2>From API contract<br />to security evidence.</h2>
+            <p>Bring authorization logic and API security checks into a structured verification workflow.</p>
+          </div>
+          <div className="landing-feature-grid">
+            <article><span className="feature-number">01</span><div className="feature-symbol">⌘</div><h3>OpenAPI analysis</h3><p>Import API specifications and inspect operations, endpoints, and contract structure.</p></article>
+            <article><span className="feature-number">02</span><div className="feature-symbol">◇</div><h3>Authorization policies</h3><p>Define access rules and evaluate expected behavior across supplied simulation contexts.</p></article>
+            <article><span className="feature-number">03</span><div className="feature-symbol">◎</div><h3>Tenant isolation</h3><p>Check organization and project access boundaries through dedicated isolation tests.</p></article>
+            <article><span className="feature-number">04</span><div className="feature-symbol">↗</div><h3>Regression analysis</h3><p>Review verification history and compare runs to identify changes in policy outcomes.</p></article>
+            <article><span className="feature-number">05</span><div className="feature-symbol">⌁</div><h3>Runtime checks</h3><p>Perform controlled local endpoint availability and HTTP response checks.</p></article>
+            <article><span className="feature-number">06</span><div className="feature-symbol">▤</div><h3>Security reports</h3><p>Export verification results and assessment reports for review and documentation.</p></article>
+          </div>
+        </section>
+
+        <section className="landing-workflow" id="workflow">
+          <div className="landing-section-label">02 / WORKFLOW</div>
+          <h2>A structured way to<br /><span>verify your API.</span></h2>
+          <div className="workflow-grid">
+            <div><b>01</b><h3>Import</h3><p>Start with an OpenAPI specification for your REST API.</p></div>
+            <div><b>02</b><h3>Define</h3><p>Configure authorization policies and expected access behavior.</p></div>
+            <div><b>03</b><h3>Verify</h3><p>Evaluate policies using controlled verification contexts.</p></div>
+            <div><b>04</b><h3>Review</h3><p>Inspect results, compare previous runs, and export reports.</p></div>
+          </div>
+        </section>
+
+        <section className="landing-security" id="security">
+          <div className="security-mark">⌑</div>
+          <div>
+            <div className="landing-section-label">03 / RESPONSIBLE VERIFICATION</div>
+            <h2>Security checks with<br />defined boundaries.</h2>
+            <p>APIShield is designed for controlled verification of APIs you own or are authorized to test. Runtime checks are restricted to local destinations, use GET requests, and apply request limits. Policy simulation and runtime availability checks are not proof that an API is secure.</p>
+          </div>
+        </section>
+
+        <section className="landing-cta">
+          <div className="landing-section-label">START VERIFYING</div>
+          <h2>Make your API security<br /><span>easier to inspect.</span></h2>
+          <p>Explore the APIShield verification workspace.</p>
+          <a className="landing-primary" href="/app">Open APIShield dashboard ↗</a>
+        </section>
+      </main>
+
+      <footer className="landing-footer">
+        <a className="landing-brand" href="/"><span className="landing-logo">A</span> APIShield</a>
+        <span>API security verification platform</span>
+        <a href="https://github.com/Behzod565/APIShield" target="_blank" rel="noreferrer">GitHub ↗</a>
+        <small>© 2026 APIShield</small>
+      </footer>
+    </div>
+  );
+}
+
 function Empty({icon: Icon, title, text}) {
   return <div className="empty-state"><div><Icon size={22}/></div><strong>{title}</strong><p>{text}</p></div>;
 }
 
-createRoot(document.getElementById("root")).render(<App/>);
+createRoot(document.getElementById("root")).render(window.location.pathname.startsWith("/app") ? <App/> : <LandingPage/>);
