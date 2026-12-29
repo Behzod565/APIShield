@@ -1,5 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+from backend.app.core.config import settings
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from backend.app.api.auth import router as auth_router
@@ -21,6 +23,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "Content-Security-Policy": "default-src 'self'",
             "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
         }
+
+        if settings.ENVIRONMENT == "production":
+            security_headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
         for key, value in security_headers.items():
             response.headers[key] = value

@@ -56,7 +56,7 @@ def test_db():
     engine.dispose()
 
 
-def make_request(method, url, db, token=None):
+def make_request(method, url, db, token=None, json=None):
     def override_get_db():
         yield db
 
@@ -76,6 +76,7 @@ def make_request(method, url, db, token=None):
                 method,
                 url,
                 headers=headers,
+                json=json,
             )
 
     try:
@@ -159,3 +160,60 @@ def test_unknown_organization_returns_404(test_db):
     )
 
     assert response.status_code == 404
+
+
+def test_owner_can_create_project(test_db):
+    db, org, user = test_db
+    token = create_access_token(str(user.id))
+
+    response = make_request(
+        "POST",
+        f"/organizations/{org.id}/projects",
+        db,
+        token,
+        {"name": "Owner Created Project"},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["name"] == "Owner Created Project"
+
+
+def test_member_cannot_create_project(test_db):
+    db, org, owner = test_db
+    member = User(
+        email="member@example.com",
+        password_hash=hash_password("Member-Secure-Password-2026"),
+    )
+    db.add(member)
+    db.flush()
+    db.add(Membership(
+        user_id=member.id,
+        organization_id=org.id,
+        role="member",
+    ))
+    db.commit()
+
+    token = create_access_token(str(member.id))
+    response = make_request(
+        "POST",
+        f"/organizations/{org.id}/projects",
+        db,
+        token,
+        {"name": "Unauthorized Project"},
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("environment", "expected_hsts"),
+    [("development", False), ("production", True)],
+)
+def test_hsts_is_enabled_only_in_production(test_db, monkeypatch, environment, expected_hsts):
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", environment)
+    db, org, user = test_db
+    response = make_request("GET", "/health", db)
+
+    assert ("strict-transport-security" in response.headers) is expected_hsts

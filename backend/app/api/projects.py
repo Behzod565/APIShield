@@ -114,7 +114,12 @@ def create_project(
     if organization is None:
         raise HTTPException(status_code=404, detail="Organization not found")
 
-    _require_membership(organization_id, current_user, db)
+    membership = _require_membership(organization_id, current_user, db)
+    if membership.role != "owner":
+        raise HTTPException(
+            status_code=403,
+            detail="Only organization owners can create projects",
+        )
 
     project = Project(
         organization_id=organization_id,

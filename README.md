@@ -71,4 +71,13 @@ Runtime availability checks do not independently prove API security.
 APIShield is intended for systems users own or are explicitly authorized to test. Runtime verification is restricted to local environments.
 
 ## Project Status
-MVP implementation. Backend test suite: 147 passing tests. Frontend production build successful.
+MVP implementation. Backend test suite: 158 passing tests. Frontend production build successful.
+
+
+## Deployment Configuration
+
+- `ENVIRONMENT=production` enables the Strict-Transport-Security response header.
+- `DATABASE_URL` configures the SQLAlchemy database connection.
+- If unset, the application uses the local SQLite database at `./apishield.db`.
+- Configure a production database driver separately when using a non-SQLite database.
+- Serve production traffic over HTTPS and configure the reverse proxy appropriately.
