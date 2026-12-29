@@ -411,6 +411,103 @@ function App() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  async function downloadVerificationPDF() {
+    if (!selectedRun) return;
+
+    const { jsPDF } = await import("jspdf");
+    const doc = new jsPDF();
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 18;
+    const contentWidth = pageWidth - margin * 2;
+    let y = 20;
+
+    function addText(value, options = {}) {
+      const text = String(value ?? "N/A");
+      const lines = doc.splitTextToSize(text, contentWidth);
+      const lineHeight = options.lineHeight || 6;
+      const fontSize = options.size || 10;
+      const maxLines = Math.max(
+        1,
+        Math.floor((pageHeight - 38) / lineHeight)
+      );
+
+      doc.setFont("helvetica", options.bold ? "bold" : "normal");
+      doc.setFontSize(fontSize);
+
+      for (let start = 0; start < lines.length; start += maxLines) {
+        const chunk = lines.slice(start, start + maxLines);
+        if (y + chunk.length * lineHeight > pageHeight - 18) {
+          doc.addPage();
+          y = 20;
+        }
+        doc.text(chunk, margin, y);
+        y += chunk.length * lineHeight;
+      }
+
+      y += options.spacing ?? 3;
+    }
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(21);
+    doc.text("APIShield", margin, y);
+    y += 9;
+
+    doc.setFontSize(15);
+    doc.text("Security Assessment Report", margin, y);
+    y += 10;
+
+    addText(`Verification Run #${selectedRun.run_id}`, { bold: true, size: 12 });
+    addText(`Generated: ${new Date().toISOString()}`);
+    addText(`Project ID: ${projectId}`);
+    addText(`Status: ${selectedRun.status}`, { bold: true });
+    addText(`Total checks: ${selectedRun.total} | Passed: ${selectedRun.passed} | Failed: ${selectedRun.failed} | Unverified: ${selectedRun.unverified}`);
+    addText(`Execution type: ${selectedRun.execution_type || "N/A"}`);
+    addText(`Live API test performed: ${selectedRun.live_api_test_performed ? "Yes" : "No"}`);
+
+    addText("FINDINGS", { bold: true, size: 14, spacing: 5 });
+
+    const findings = selectedRun.results || [];
+    if (!findings.length) addText("No individual findings were returned.");
+
+    findings.forEach((item, index) => {
+      addText(`${index + 1}. ${item.policy_name || "Unnamed policy"}`, {
+        bold: true, size: 11, spacing: 2
+      });
+      addText(`Status: ${item.status || "N/A"} | Type: ${item.policy_type || "N/A"}`);
+      addText(`Policy UID: ${item.policy_uid || "N/A"}`);
+      addText(`Reason: ${item.reason || "No reason provided."}`);
+      if (item.evidence != null) {
+        addText(`Evidence: ${JSON.stringify(item.evidence, null, 2)}`, {
+          size: 8, lineHeight: 4.5
+        });
+      }
+      y += 3;
+    });
+
+    addText("INTERPRETATION AND LIMITATIONS", {
+      bold: true, size: 12, spacing: 4
+    });
+    addText("PASS: The evaluated check passed under the supplied conditions.");
+    addText("FAIL: The evaluated check failed under the supplied conditions.");
+    addText("UNVERIFIED: The check could not be conclusively verified.");
+    addText("Runtime endpoint availability does not prove API security. Results should be interpreted within the scope of the supplied policies and test conditions.");
+
+    const pageCount = doc.internal.getNumberOfPages();
+    for (let page = 1; page <= pageCount; page++) {
+      doc.setPage(page);
+      doc.setFontSize(8);
+      doc.setFont("helvetica", "normal");
+      doc.text(
+        `APIShield Security Assessment | Page ${page} of ${pageCount}`,
+        margin,
+        pageHeight - 9
+      );
+    }
+
+    doc.save(`apishield-report-run-${selectedRun.run_id}.pdf`);
+  }
+
   async function loadRegression() {
     if (!projectId) return;
     setRegressionLoading(true);
@@ -1230,6 +1327,7 @@ function App() {
                       </div>
                       <div className="panel-actions">
                         <button className="secondary" onClick={downloadVerificationReport}><Download size={15}/> Export JSON</button>
+                        <button className="secondary" onClick={downloadVerificationPDF}><Download size={15}/> Export PDF</button>
                         <button className="secondary" onClick={() => setSelectedRun(null)}>Close</button>
                       </div>
                     </div>
