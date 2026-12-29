@@ -1,6 +1,6 @@
 # APIShield
 
-APIShield is an API security verification platform for authorization-policy verification and security regression prevention in multi-tenant REST APIs.
+APIShield is an API security verification platform designed to identify authorization weaknesses and prevent security regressions in multi-tenant REST APIs.
 
 ## Features
 - JWT authentication and user registration
@@ -11,9 +11,14 @@ APIShield is an API security verification platform for authorization-policy veri
 - Tenant isolation verification
 - Resource ownership verification
 - API contract versioning and comparison
-- Security regression detection
+- Contract security regression detection
+- Verification-run regression analysis
+- Detection of new failures, persistent failures, recoveries, and regressions
 - Local runtime endpoint verification
-- Verification history and detailed results
+- Chronological verification history
+- Detailed verification results
+- Downloadable PDF security assessment reports
+- JSON verification report export
 - Security response headers
 
 ## Technology Stack
@@ -66,4 +71,4 @@ Runtime availability checks do not independently prove API security.
 APIShield is intended for systems users own or are explicitly authorized to test. Runtime verification is restricted to local environments.
 
 ## Project Status
-MVP implementation. Backend test suite: 144 passing tests. Frontend production build successful.
+MVP implementation. Backend test suite: 147 passing tests. Frontend production build successful.
