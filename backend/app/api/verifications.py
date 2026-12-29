@@ -197,6 +197,36 @@ def list_verifications(
     }
 
 
+@router.get("/{project_id}/verifications/history")
+def verification_history(
+    project_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    _check_access(project_id, user, db)
+
+    runs = (
+        db.query(VerificationRun)
+        .filter(VerificationRun.project_id == project_id)
+        .order_by(VerificationRun.id.asc())
+        .all()
+    )
+
+    return {
+        "project_id": project_id,
+        "count": len(runs),
+        "runs": [{
+            "id": run.id,
+            "status": run.status,
+            "total": run.total,
+            "passed": run.passed,
+            "failed": run.failed,
+            "unverified": run.unverified,
+            "created_at": run.created_at.isoformat(),
+        } for run in runs],
+    }
+
+
 @router.get("/{project_id}/verifications/regression")
 def verification_regression(
     project_id: int,

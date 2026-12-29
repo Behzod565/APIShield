@@ -226,6 +226,43 @@ def test_verification_history_includes_runtime_metadata(verification_db):
     assert detail.json()["live_api_test_performed"] is False
 
 
+
+def test_verification_history_returns_runs_in_chronological_order(verification_db):
+    db, user, project = verification_db
+
+    first = VerificationRun(
+        project_id=project.id,
+        status="PASS",
+        total=2,
+        passed=2,
+        failed=0,
+        unverified=0,
+    )
+    second = VerificationRun(
+        project_id=project.id,
+        status="FAIL",
+        total=2,
+        passed=1,
+        failed=1,
+        unverified=0,
+    )
+    db.add_all([first, second])
+    db.commit()
+
+    response = request(
+        "GET",
+        f"/projects/{project.id}/verifications/history",
+        db,
+        user,
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["count"] == 2
+    assert [run["id"] for run in data["runs"]] == [first.id, second.id]
+    assert data["runs"][0]["passed"] == 2
+    assert data["runs"][1]["failed"] == 1
+
 def test_verification_regression_detects_status_transitions(verification_db):
     db, user, project = verification_db
 

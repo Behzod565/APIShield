@@ -87,6 +87,7 @@ function App() {
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [regressionData, setRegressionData] = useState(null);
   const [verificationRegression, setVerificationRegression] = useState(null);
+  const [verificationHistory, setVerificationHistory] = useState(null);
   const [regressionLoading, setRegressionLoading] = useState(false);
   const [expandedRegression, setExpandedRegression] = useState(null);
 
@@ -221,6 +222,8 @@ function App() {
     setSelectedOrganization(String(organizationId));
     setRegressionData(null);
     setVerificationRegression(null);
+    setVerificationHistory(null);
+    setVerificationHistory(null);
     setExpandedRegression(null);
     setError("");
     setMessage("Project selected.");
@@ -257,6 +260,8 @@ function App() {
     setRuns([]);
     setRegressionData(null);
     setVerificationRegression(null);
+    setVerificationHistory(null);
+    setVerificationHistory(null);
     setExpandedRegression(null);
   }
 
@@ -547,6 +552,20 @@ function App() {
     }
   }
 
+  async function loadVerificationHistory() {
+    if (!projectId) return;
+    setRegressionLoading(true);
+    setError("");
+    try {
+      const data = await request(`/projects/${projectId}/verifications/history`);
+      setVerificationHistory(data);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setRegressionLoading(false);
+    }
+  }
+
   function downloadRegression() {
     if (!regressionData) return;
     const report = {
@@ -821,7 +840,31 @@ function App() {
                     <button className="primary" onClick={loadVerificationRegression} disabled={regressionLoading || !projectId}>
                       <RefreshCw size={14}/>{regressionLoading ? "Analyzing…" : "Analyze verification runs"}
                     </button>
+                    <button className="secondary" onClick={loadVerificationHistory} disabled={regressionLoading || !projectId}>
+                      <Activity size={14}/>Load run history
+                    </button>
                   </div>
+                  {verificationHistory && (
+                    <div className="panel">
+                      <h3>Verification history ({verificationHistory.count} runs)</h3>
+                      {!verificationHistory.runs?.length ? (
+                        <p className="subtext">No verification runs recorded yet.</p>
+                      ) : (
+                        <div className="table-wrap">
+                          <table>
+                            <thead><tr><th>RUN</th><th>STATUS</th><th>TOTAL</th><th>PASSED</th><th>FAILED</th><th>UNVERIFIED</th><th>CREATED</th></tr></thead>
+                            <tbody>{verificationHistory.runs.map((run) => (
+                              <tr key={run.id}>
+                                <td>#{run.id}</td><td>{run.status}</td><td>{run.total}</td>
+                                <td>{run.passed}</td><td>{run.failed}</td><td>{run.unverified}</td>
+                                <td>{new Date(run.created_at).toLocaleString()}</td>
+                              </tr>
+                            ))}</tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {!verificationRegression ? (
                     <Empty icon={Activity} title="No verification comparison loaded" text="Run verification at least twice, then analyze the results."/>
                   ) : (() => {
