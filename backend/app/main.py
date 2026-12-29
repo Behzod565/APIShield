@@ -24,6 +24,16 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
         }
 
+        if request.url.path in {"/docs", "/docs/oauth2-redirect", "/redoc"}:
+            security_headers["Content-Security-Policy"] = (
+                "default-src 'self'; "
+                "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                "img-src 'self' data:; "
+                "font-src 'self' data: https://cdn.jsdelivr.net; "
+                "connect-src 'self'"
+            )
+
         if settings.ENVIRONMENT == "production":
             security_headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
