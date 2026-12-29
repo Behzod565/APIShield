@@ -197,6 +197,96 @@ def list_verifications(
     }
 
 
+@router.get("/{project_id}/verifications/regression")
+def verification_regression(
+    project_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    _check_access(project_id, user, db)
+
+    runs = (
+        db.query(VerificationRun)
+        .filter(VerificationRun.project_id == project_id)
+        .order_by(VerificationRun.id.desc())
+        .limit(2)
+        .all()
+    )
+
+    if len(runs) < 2:
+        raise HTTPException(
+            status_code=400,
+            detail="At least two verification runs are required.",
+        )
+
+    current, previous = runs[0], runs[1]
+
+    def policy_results(run_id):
+        items = db.query(VerificationResult).filter(
+            VerificationResult.run_id == run_id,
+            VerificationResult.policy_uid.isnot(None),
+        ).all()
+        return {item.policy_uid: item for item in items}
+
+    old = policy_results(previous.id)
+    new = policy_results(current.id)
+
+    regressions = []
+    recoveries = []
+    persistent_failures = []
+    new_failures = []
+    new_unverified = []
+
+    for uid, item in new.items():
+        prior = old.get(uid)
+        entry = {
+            "policy_uid": uid,
+            "policy_name": item.policy_name,
+            "policy_type": item.policy_type,
+            "previous_status": prior.status if prior else None,
+            "current_status": item.status,
+            "reason": item.reason,
+        }
+
+        if prior is None:
+            if item.status == "FAIL":
+                new_failures.append(entry)
+            elif item.status == "UNVERIFIED":
+                new_unverified.append(entry)
+        elif prior.status == "PASS" and item.status in ("FAIL", "UNVERIFIED"):
+            regressions.append(entry)
+        elif prior.status in ("FAIL", "UNVERIFIED") and item.status == "PASS":
+            recoveries.append(entry)
+        elif prior.status == "FAIL" and item.status == "FAIL":
+            persistent_failures.append(entry)
+
+    return {
+        "project_id": project_id,
+        "previous_run": {
+            "id": previous.id,
+            "status": previous.status,
+            "created_at": previous.created_at.isoformat(),
+        },
+        "current_run": {
+            "id": current.id,
+            "status": current.status,
+            "created_at": current.created_at.isoformat(),
+        },
+        "summary": {
+            "regressions": len(regressions),
+            "recoveries": len(recoveries),
+            "persistent_failures": len(persistent_failures),
+            "new_failures": len(new_failures),
+            "new_unverified": len(new_unverified),
+        },
+        "regressions": regressions,
+        "recoveries": recoveries,
+        "persistent_failures": persistent_failures,
+        "new_failures": new_failures,
+        "new_unverified": new_unverified,
+    }
+
+
 @router.get("/{project_id}/verifications/{run_id}")
 def get_verification(
     project_id: int,

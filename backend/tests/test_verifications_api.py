@@ -224,3 +224,135 @@ def test_verification_history_includes_runtime_metadata(verification_db):
     assert detail.status_code == 200
     assert detail.json()["execution_type"] == "context_simulation"
     assert detail.json()["live_api_test_performed"] is False
+
+
+def test_verification_regression_detects_status_transitions(verification_db):
+    db, user, project = verification_db
+
+    previous = VerificationRun(
+        project_id=project.id,
+        status="PASS",
+        total=3,
+        passed=3,
+        failed=0,
+        unverified=0,
+        summary={},
+    )
+    db.add(previous)
+    db.flush()
+
+    db.add_all([
+        VerificationResult(
+            run_id=previous.id,
+            policy_uid="policy-a",
+            policy_name="Policy A",
+            policy_type="authorization",
+            status="PASS",
+            reason="Passed previously.",
+            evidence={},
+        ),
+        VerificationResult(
+            run_id=previous.id,
+            policy_uid="policy-b",
+            policy_name="Policy B",
+            policy_type="authorization",
+            status="FAIL",
+            reason="Failed previously.",
+            evidence={},
+        ),
+        VerificationResult(
+            run_id=previous.id,
+            policy_uid="policy-c",
+            policy_name="Policy C",
+            policy_type="authorization",
+            status="PASS",
+            reason="Passed previously.",
+            evidence={},
+        ),
+    ])
+
+    current = VerificationRun(
+        project_id=project.id,
+        status="FAIL",
+        total=4,
+        passed=1,
+        failed=2,
+        unverified=1,
+        summary={},
+    )
+    db.add(current)
+    db.flush()
+
+    db.add_all([
+        VerificationResult(
+            run_id=current.id,
+            policy_uid="policy-a",
+            policy_name="Policy A",
+            policy_type="authorization",
+            status="FAIL",
+            reason="Regression detected.",
+            evidence={},
+        ),
+        VerificationResult(
+            run_id=current.id,
+            policy_uid="policy-b",
+            policy_name="Policy B",
+            policy_type="authorization",
+            status="PASS",
+            reason="Recovered.",
+            evidence={},
+        ),
+        VerificationResult(
+            run_id=current.id,
+            policy_uid="policy-c",
+            policy_name="Policy C",
+            policy_type="authorization",
+            status="PASS",
+            reason="Still passing.",
+            evidence={},
+        ),
+        VerificationResult(
+            run_id=current.id,
+            policy_uid="policy-d",
+            policy_name="Policy D",
+            policy_type="authorization",
+            status="FAIL",
+            reason="New failure.",
+            evidence={},
+        ),
+    ])
+    db.commit()
+
+    response = request(
+        "GET",
+        f"/projects/{project.id}/verifications/regression",
+        db,
+        user,
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["summary"] == {
+        "regressions": 1,
+        "recoveries": 1,
+        "persistent_failures": 0,
+        "new_failures": 1,
+        "new_unverified": 0,
+    }
+    assert body["regressions"][0]["policy_uid"] == "policy-a"
+    assert body["recoveries"][0]["policy_uid"] == "policy-b"
+    assert body["new_failures"][0]["policy_uid"] == "policy-d"
+
+
+def test_verification_regression_requires_two_runs(verification_db):
+    db, user, project = verification_db
+
+    response = request(
+        "GET",
+        f"/projects/{project.id}/verifications/regression",
+        db,
+        user,
+    )
+
+    assert response.status_code == 400
+    assert "At least two verification runs" in response.json()["detail"]

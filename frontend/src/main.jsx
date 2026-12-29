@@ -86,6 +86,7 @@ function App() {
   const [expandedFinding, setExpandedFinding] = useState(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [regressionData, setRegressionData] = useState(null);
+  const [verificationRegression, setVerificationRegression] = useState(null);
   const [regressionLoading, setRegressionLoading] = useState(false);
   const [expandedRegression, setExpandedRegression] = useState(null);
 
@@ -219,6 +220,7 @@ function App() {
     setProjectInput(String(id));
     setSelectedOrganization(String(organizationId));
     setRegressionData(null);
+    setVerificationRegression(null);
     setExpandedRegression(null);
     setError("");
     setMessage("Project selected.");
@@ -254,6 +256,7 @@ function App() {
     setContracts([]);
     setRuns([]);
     setRegressionData(null);
+    setVerificationRegression(null);
     setExpandedRegression(null);
   }
 
@@ -526,6 +529,24 @@ function App() {
     }
   }
 
+  async function loadVerificationRegression() {
+    if (!projectId) return;
+    setRegressionLoading(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = await request(`/projects/${projectId}/verifications/regression`);
+      setVerificationRegression(data);
+      setMessage(
+        `Verification regression analysis loaded for runs #${data.previous_run.id} → #${data.current_run.id}.`
+      );
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setRegressionLoading(false);
+    }
+  }
+
   function downloadRegression() {
     if (!regressionData) return;
     const report = {
@@ -790,6 +811,69 @@ function App() {
               </>}
 
               {page === "regression" && <>
+                <section className="panel">
+                  <div className="panel-head">
+                    <div>
+                      <div className="eyebrow">RUNTIME VERIFICATION HISTORY</div>
+                      <h2>Verification-run regression</h2>
+                      <p>Compare the latest two verification runs and identify policy status changes.</p>
+                    </div>
+                    <button className="primary" onClick={loadVerificationRegression} disabled={regressionLoading || !projectId}>
+                      <RefreshCw size={14}/>{regressionLoading ? "Analyzing…" : "Analyze verification runs"}
+                    </button>
+                  </div>
+                  {!verificationRegression ? (
+                    <Empty icon={Activity} title="No verification comparison loaded" text="Run verification at least twice, then analyze the results."/>
+                  ) : (() => {
+                    const data = verificationRegression;
+                    const summary = data.summary || {};
+                    const categories = [
+                      ["regressions", "Regressions"],
+                      ["recoveries", "Recoveries"],
+                      ["persistent_failures", "Persistent failures"],
+                      ["new_failures", "New failures"],
+                      ["new_unverified", "New unverified"],
+                    ];
+                    return <>
+                      <p className="subtext">
+                        Run #{data.previous_run.id} → #{data.current_run.id}
+                      </p>
+                      <div className="regression-stats">
+                        {categories.map(([key, label]) => (
+                          <div className="regression-stat" key={key}>
+                            <span>{label}</span>
+                            <strong>{summary[key] ?? 0}</strong>
+                          </div>
+                        ))}
+                      </div>
+                      {categories.map(([key, label]) => {
+                        const items = data[key] || [];
+                        return items.length ? (
+                          <div className="panel" key={key}>
+                            <h3>{label} ({items.length})</h3>
+                            <div className="table-wrap">
+                              <table>
+                                <thead><tr><th>POLICY</th><th>PREVIOUS</th><th>CURRENT</th><th>REASON</th></tr></thead>
+                                <tbody>{items.map((item, index) => (
+                                  <tr key={item.policy_uid || index}>
+                                    <td><strong>{item.policy_name || "Unnamed policy"}</strong></td>
+                                    <td>{item.previous_status || "NEW"}</td>
+                                    <td>{item.current_status}</td>
+                                    <td>{item.reason || "No reason supplied"}</td>
+                                  </tr>
+                                ))}</tbody>
+                              </table>
+                            </div>
+                          </div>
+                        ) : null;
+                      })}
+                      {categories.every(([key]) => !(data[key] || []).length) && (
+                        <Empty icon={CheckCircle2} title="No policy status changes" text="No regression findings were detected between these runs."/>
+                      )}
+                    </>;
+                  })()}
+                </section>
+
                 <section className="panel regression-toolbar">
                   <div>
                     <div className="eyebrow">POLICY-AWARE CONTRACT COMPARISON</div>
