@@ -55,6 +55,9 @@ function App() {
   const [token, setToken] = useState(localStorage.getItem("apishield_token") || "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [organizationName, setOrganizationName] = useState("");
+  const [organizationSlug, setOrganizationSlug] = useState("");
   const [authError, setAuthError] = useState("");
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState("overview");
@@ -238,6 +241,35 @@ function App() {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
+      localStorage.setItem("apishield_token", data.access_token);
+      setToken(data.access_token);
+    } catch (e) {
+      setAuthError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function register(e) {
+    e.preventDefault();
+    setLoading(true);
+    setAuthError("");
+    try {
+      await request("/auth/register", {
+        method: "POST",
+        body: JSON.stringify({
+          email,
+          password,
+          organization_name: organizationName,
+          organization_slug: organizationSlug,
+        }),
+      });
+
+      const data = await request("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+
       localStorage.setItem("apishield_token", data.access_token);
       setToken(data.access_token);
     } catch (e) {
@@ -661,15 +693,42 @@ function App() {
         <div className="brand-mark"><Shield size={25}/></div>
         <div className="eyebrow">API SECURITY PLATFORM</div>
         <h1>Secure your APIs.<br/><span>Prevent regressions.</span></h1>
-        <p className="muted">Sign in to your APIShield workspace.</p>
-        <form onSubmit={login} className="auth-form">
+        <p className="muted">
+          {isRegistering ? "Create your APIShield workspace." : "Sign in to your APIShield workspace."}
+        </p>
+        <form onSubmit={isRegistering ? register : login} className="auth-form">
+          {isRegistering && <>
+            <label>Organization name</label>
+            <input type="text" required minLength={2} maxLength={120}
+              value={organizationName} onChange={e => setOrganizationName(e.target.value)}
+              placeholder="Acme Security"/>
+            <label>Organization slug</label>
+            <input type="text" required minLength={3} maxLength={120}
+              value={organizationSlug} onChange={e => setOrganizationSlug(e.target.value)}
+              placeholder="acme-security"/>
+          </>}
           <label>Email address</label>
           <input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com"/>
           <label>Password</label>
-          <input type="password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Your password"/>
+          <input type="password" required minLength={isRegistering ? 12 : undefined}
+            value={password} onChange={e => setPassword(e.target.value)}
+            placeholder={isRegistering ? "At least 12 characters" : "Your password"}/>
           {authError && <div className="alert error">{authError}</div>}
-          <button className="primary full" disabled={loading}>{loading ? "Signing in…" : "Sign in"} <ChevronRight size={17}/></button>
+          <button className="primary full" disabled={loading}>
+            {loading ? (isRegistering ? "Creating account…" : "Signing in…") : (isRegistering ? "Create account" : "Sign in")}
+            <ChevronRight size={17}/>
+          </button>
         </form>
+        <div style={{textAlign:"center", marginTop:18, fontSize:13}}>
+          <span className="muted">
+            {isRegistering ? "Already have an account? " : "New to APIShield? "}
+          </span>
+          <button type="button"
+            onClick={() => { setIsRegistering(!isRegistering); setAuthError(""); }}
+            style={{background:"none", border:0, color:"#83a8ff", cursor:"pointer", font:"inherit", fontWeight:600}}>
+            {isRegistering ? "Sign in" : "Create account"}
+          </button>
+        </div>
         <div className="auth-foot"><Lock size={13}/> Protected by APIShield authentication</div>
       </div>
       <div className="auth-decoration"><div className="orb orb-one"/><div className="orb orb-two"/><div className="grid-pattern"/></div>
